@@ -10,6 +10,15 @@
     <div class="between"><h2 style="margin:0">문항 {{ questions|length }}개</h2>
       {% if has_responses %}<span class="badge open">응답이 있어 문구만 고칠 수 있습니다</span>
       {% elif questions %}<span class="muted small">문항을 누르면 그 자리에서 고칠 수 있습니다</span>{% endif %}</div>
+    {% set n_untrans = questions|selectattr('id', 'in', untranslated)|list|length %}
+    {% if n_untrans %}
+    <form method="post" action="{{ url_for('admin.survey_translate', sid=s.id) }}" class="transbar">
+      <input type="hidden" name="csrf" value="{{ csrf_token }}">
+      <div><b>번역이 빠진 문항 {{ n_untrans }}개</b>
+        <span class="small">학생이 고른 언어에 번역이 없으면 영어(없으면 한국어)로 보입니다. 서식·자주 쓰는 문항은 버튼 하나로 {{ s.languages|length }}개 언어가 모두 채워집니다.</span></div>
+      <button class="btn sm">번역 자동 채우기</button>
+    </form>
+    {% endif %}
     <div style="margin-top:14px">
     {% for q in questions %}
       <div class="qitem" id="q{{ q.id }}">
@@ -20,7 +29,7 @@
                 <div><b>{{ q.text.ko }}</b>{% if q.required %} <span class="badge draft">필수</span>{% endif %}
                   <div class="meta">{{ QTYPES[q.qtype] }}{% if q.qtype == 'scale' %} · 1~{{ q.scale_points }}점{% endif %}
                     {% if q.options %} · {% for o in q.options %}{{ o.ko }}{{ ' / ' if not loop.last }}{% endfor %}{% endif %}
-                    {% set missing = s.languages|reject('in', q.text.keys()|list)|list %}
+                    {% set missing = missing_langs(q, s.languages) %}
                     {% if missing %} · <span style="color:var(--warn)">번역 없음: {% for l in missing %}{{ LANGUAGES[l] }}{{ ', ' if not loop.last }}{% endfor %}</span>{% endif %}
                   </div></div></div>
               <div class="qtools">

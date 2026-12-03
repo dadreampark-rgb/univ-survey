@@ -416,12 +416,12 @@ def test_preset_bank_preview_poster(app, client):
         s, qs = load_survey(sid), load_questions(sid)
     assert s["title"]["ko"] == "프로그램 참여 만족도 조사"  # 비우면 서식 제목
     assert len(qs) == 7 and qs[0]["qtype"] == "scale" and "en" in qs[0]["text"]
-    # 설문 언어에 없는 영어는 자주 쓰는 문항에서 빠진다
+    # 자주 쓰는 문항은 모든 언어 번역을 함께 넣는다 (나중에 언어를 더해도 바로 보이도록)
     post(client, f"/admin/surveys/{sid}/questions/bank", {"key": "recommend"})
     with app.app_context():
         from app.surveys import load_questions
         last = load_questions(sid)[-1]
-    assert last["text"] == {"ko": "다른 학생에게 추천하고 싶다"}
+    assert last["text"]["ko"] == "다른 학생에게 추천하고 싶다" and last["text"]["ru"] and len(last["text"]) == 9
     page = client.get(f"/admin/surveys/{sid}").get_data(as_text=True)
     assert "시작 전 점검" in page and "문항 8개" in page and "마감 일시 없음" in page
     # 목록의 다음 할 일
@@ -546,3 +546,29 @@ def test_roster_qr_verify(app, client):
     r = stu.post(f"/s/{code}", data={"lang": "ko", "student_no": "2027002", "name": ""})
     assert "잠시 뒤에" in r.get_data(as_text=True)
     public._verify_failed.clear()
+
+
+def test_preset_translations_all_languages(app, client):
+    """서식 문항은 9개 언어 번역이 들어가고, 기존 설문은 [번역 자동 채우기]로 채운다."""
+    setup_admin(client)
+    r = post(client, "/admin/surveys/new", {"preset": "intl", "title": "", "mode": "roster", "languages": ["en", "ru", "vi"]})
+    sid = int(re.search(r"/surveys/(\d+)", r.headers["Location"]).group(1))
+    with app.app_context():
+        from app.surveys import load_questions, load_survey
+        q = load_questions(sid)[0]
+        assert q["text"]["ru"].startswith("В целом") and q["text"]["zh"]
+        assert all(o.get("ru") for qq in load_questions(sid) for o in qq["options"])
+        assert load_survey(sid)["title"]["vi"]
+        code = load_survey(sid)["public_code"]
+    # 번역이 없던 예전 설문: 한국어·영어만 있는 서식 문항 + 직접 쓴 문항
+    sid2 = make_survey(client, mode="public", langs=("en", "ja"))
+    post(client, f"/admin/surveys/{sid2}/questions", {"qtype": "scale", "text_ko": "전반적으로 만족한다", "text_en": "Overall, I am satisfied.", "required": "1", "scale_points": "5"})
+    post(client, f"/admin/surveys/{sid2}/questions", {"qtype": "short", "text_ko": "직접 쓴 문항", "text_en": "My own", "required": "0", "scale_points": "5"})
+    html = client.get(f"/admin/surveys/{sid2}").get_data(as_text=True)
+    assert "번역이 빠진 문항 2개" in html and "번역 자동 채우기" in html
+    r = post(client, f"/admin/surveys/{sid2}/translate", {})
+    html = client.get(f"/admin/surveys/{sid2}").get_data(as_text=True)
+    assert "문항 1개에 번역을 채웠습니다" in html and "직접 쓴 문항 1개" in html and "번역이 빠진 문항 1개" in html
+    with app.app_context():
+        from app.surveys import load_questions
+        assert load_questions(sid2)[0]["text"]["ja"] == "全体的に満足している。"

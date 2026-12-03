@@ -136,6 +136,7 @@ def survey_new():
             for q in preset["questions"]:
                 S.add_question(sid, q["qtype"], dict(q["text"]), [dict(o) for o in q["options"]],
                                q["required"], q["scale_points"])
+            S.fill_translations(sid)  # 서식 제목도 9개 언어로
             audit(_user(), "설문 생성", f"{title} ({preset['name']})")
             flash(f"'{preset['name']}' 서식으로 설문을 만들었습니다. 문항을 확인하고 고쳐 쓰세요."
                   if preset["questions"] else "설문을 만들었습니다. 문항을 추가하세요.", "ok")
@@ -157,6 +158,7 @@ def survey_edit(sid):
             S.update_survey_meta(sid, title, desc, request.form.get("mode", s["mode"]), langs,
                                  request.form.get("closes_at", "").replace("T", " "),
                                  request.form.get("retention_days", 365), request.form.get("owner_dept", ""))
+            S.fill_translations(sid)  # 언어를 새로 고르면 서식 문항 번역이 바로 들어간다
             flash("저장했습니다.", "ok")
         return redirect(url_for("admin.survey_edit", sid=sid))
     from .presets import BANK
@@ -165,7 +167,8 @@ def survey_edit(sid):
     return render_template("admin/survey_edit.html", s=s, questions=qs, QTYPES=S.QTYPES, MODES=S.MODES,
                            STATUS=S.STATUS, has_responses=_n_responses(sid) > 0, BANK=BANK,
                            checks=S.checklist(s, qs, n_rec, bool(get_setting("smtp_host"))),
-                           add_type=request.args.get("add", ""))
+                           add_type=request.args.get("add", ""), missing_langs=S.missing_langs,
+                           untranslated=[q["id"] for q in qs if S.missing_langs(q, s["languages"])])
 
 
 def _n_recipients(sid):
@@ -215,10 +218,22 @@ def question_bank(sid):
         flash("이미 응답이 있는 설문에는 문항을 더할 수 없습니다.", "error")
     elif item:
         q = item[1]
-        text = {l: v for l, v in q["text"].items() if l in s["languages"]}
-        options = [{l: v for l, v in o.items() if l in s["languages"]} for o in q["options"]]
+        text, options = dict(q["text"]), [dict(o) for o in q["options"]]
         S.add_question(sid, q["qtype"], text, options, q["required"], q["scale_points"])
         flash(f"'{item[0]}' 문항을 넣었습니다.", "ok")
+    return redirect(url_for("admin.survey_edit", sid=sid) + "#questions")
+
+
+@bp.post("/surveys/<int:sid>/translate")
+@login_required
+def survey_translate(sid):
+    _survey_or_404(sid)
+    n = S.fill_translations(sid)
+    left = sum(1 for q in S.load_questions(sid) if S.missing_langs(q, S.load_survey(sid)["languages"]))
+    msg = f"문항 {n}개에 번역을 채웠습니다." if n else "자동으로 채울 수 있는 번역이 없습니다."
+    if left:
+        msg += f" 직접 쓴 문항 {left}개는 [고치기] → 번역 넣기에서 직접 넣거나, 엑셀로 번역을 받아 올리세요."
+    flash(msg, "ok" if n or not left else "error")
     return redirect(url_for("admin.survey_edit", sid=sid) + "#questions")
 
 

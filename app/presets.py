@@ -139,3 +139,32 @@ BANK = {
     "good": ("좋았던 점", GOOD),
     "better": ("개선할 점", BETTER),
 }
+
+
+# ── 서식 문항에 9개 언어 번역을 채운다 (app/translations.py)
+from .translations import KO_TO_EN, complete  # noqa: E402
+
+TITLE_EN = {
+    "event": "Program Satisfaction Survey", "campus": "Campus Life Satisfaction Survey",
+    "orientation": "Freshman Orientation Satisfaction Survey", "intl": "International Student Life & Study Survey",
+    "course": "Course Satisfaction Survey", "needs": "Student Program Needs Survey",
+}
+
+
+def _all_questions():
+    for p in PRESETS.values():
+        yield from p["questions"]
+    for _, q in BANK.values():
+        yield q
+
+
+for _key, _en in TITLE_EN.items():
+    KO_TO_EN[PRESETS[_key]["title"]] = _en
+for _q_ in _all_questions():
+    KO_TO_EN[_q_["text"]["ko"]] = _q_["text"]["en"]
+    for _o in _q_["options"]:
+        KO_TO_EN[_o["ko"]] = _o["en"]
+for _q_ in _all_questions():
+    _q_["text"].update(complete(_q_["text"]))
+    for _o in _q_["options"]:
+        _o.update(complete(_o))

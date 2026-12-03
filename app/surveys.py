@@ -108,15 +108,42 @@ def next_action(s) -> dict:
     return {"label": "결과 보기", "endpoint": "admin.results", "hint": ""}
 
 
+def missing_langs(q, languages) -> list:
+    """문항(문구·선택지)에 번역이 빠진 언어."""
+    parts = [q["text"]] + list(q["options"])
+    return [l for l in languages if any(not (p.get(l) or "").strip() for p in parts)]
+
+
+def fill_translations(sid) -> int:
+    """서식·자주 쓰는 문항과 같은 문구면 빈 번역을 채운다. 담당자가 쓴 번역은 그대로 둔다. 채운 문항 수를 돌려준다."""
+    from . import presets  # noqa: F401  (번역표 KO_TO_EN 채우기)
+    from .translations import complete
+    db, n = get_db(), 0
+    for q in load_questions(sid):
+        text = complete(q["text"])
+        options = [complete(o) for o in q["options"]]
+        if text != q["text"] or options != q["options"]:
+            db.execute("UPDATE questions SET text=?, options=? WHERE id=?",
+                       (json.dumps(text, ensure_ascii=False), json.dumps(options, ensure_ascii=False), q["id"]))
+            n += 1
+    s = load_survey(sid)
+    title = complete(s["title"])
+    if title != s["title"]:
+        db.execute("UPDATE surveys SET title=? WHERE id=?", (json.dumps(title, ensure_ascii=False), sid))
+    db.commit()
+    return n
+
+
 def checklist(s, questions, n_recipients: int, smtp: bool) -> list:
     """설문 시작 전 점검표. 각 항목: ok(True/False/None=선택), label, hint."""
     items = [{"ok": bool(questions), "label": f"문항 {len(questions)}개" if questions else "문항이 없습니다",
               "hint": "" if questions else "문항을 하나 이상 넣어야 시작할 수 있습니다.", "must": True}]
     if len(s["languages"]) > 1:
-        missing = sum(1 for q in questions if any(l not in q["text"] for l in s["languages"]))
+        missing = sum(1 for q in questions if missing_langs(q, s["languages"]))
         items.append({"ok": missing == 0 if questions else None,
                       "label": "번역 완료" if not missing else f"번역이 빠진 문항 {missing}개",
-                      "hint": "" if not missing else "빠진 언어에는 영어(영어도 없으면 한국어)가 대신 보입니다.", "must": False})
+                      "hint": "" if not missing else "[번역 자동 채우기]를 누르세요. 직접 쓴 문항은 번역을 넣어야 하며, 빠진 언어에는 영어(없으면 한국어)가 보입니다.",
+                      "must": False})
     items.append({"ok": bool(s["closes_at"]), "label": f"마감 {s['closes_at'][:16]}" if s["closes_at"] else "마감 일시 없음",
                   "hint": "" if s["closes_at"] else "정하지 않으면 직접 [설문 마감]을 누를 때까지 열려 있습니다.",
                   "must": False})
