@@ -1,0 +1,75 @@
+{% extends "admin/base.html" %}
+{% block title %}업데이트{% endblock %}
+{% block body %}
+<h1>업데이트</h1>
+
+{% if result %}
+<div class="flash {{ 'ok' if result.ok else 'error' }}">최근 업데이트 결과 ({{ result.at }}): {{ result.message }}</div>
+{% endif %}
+{% if not state %}
+<div class="notice warn">개발 모드로 실행 중입니다. 설치된 프로그램(실행기)에서만 버튼 업데이트를 할 수 있습니다. 새 버전 확인은 할 수 있습니다.</div>
+{% endif %}
+
+<div class="grid g2" style="align-items:start">
+<div>
+  <div class="card">
+    <div class="between">
+      <div><div class="muted small">현재 버전</div><div style="font-size:30px;font-weight:900;color:var(--navy)">v{{ VERSION }}</div></div>
+      <form method="post" action="{{ url_for('update.check') }}"><input type="hidden" name="csrf" value="{{ csrf_token }}"><button class="btn ghost">업데이트 확인</button></form>
+    </div>
+    {% if check %}<div class="muted small" style="margin-top:8px">마지막 확인: {{ check.checked_at }}</div>{% endif %}
+  </div>
+
+  {% if check and check.newer %}
+  {% set m = check.manifest %}
+  <div class="card" style="border:2px solid {{ 'var(--red)' if m.security else 'var(--teal)' }}">
+    <h2>새 버전이 있습니다: v{{ m.version }} <span class="muted small">(현재 v{{ VERSION }})</span></h2>
+    {% if m.security %}<div class="notice warn"><b>보안 업데이트</b>입니다. 가능한 한 빨리 업데이트해 주세요.</div>{% endif %}
+    <b>바뀐 점</b>
+    <ul>{% for n in m.notes %}<li>{{ n }}</li>{% endfor %}</ul>
+    <div class="muted small">배포일 {{ m.released_at }}</div>
+    {% if closing_soon %}<div class="notice warn">24시간 안에 마감되는 설문이 {{ closing_soon }}건 있습니다. 업데이트 중 1~3분 동안 학생 응답이 잠시 멈춥니다.</div>{% endif %}
+    <form method="post" action="{{ url_for('update.apply') }}" onsubmit="return confirm('지금 업데이트할까요? 자동으로 백업한 뒤 1~3분 동안 다시 시작합니다.')">
+      <input type="hidden" name="csrf" value="{{ csrf_token }}">
+      <button class="btn teal" {{ 'disabled' if not state }}>지금 업데이트</button>
+    </form>
+  </div>
+  {% endif %}
+
+  <div class="card">
+    <h3>업데이트 진행 순서 (자동)</h3>
+    <ol class="small" style="margin:0;padding-left:18px">
+      <li>새 버전 내려받기</li><li>협의회 전자서명 확인 — 위조 파일은 설치하지 않음</li>
+      <li>데이터 자동 백업</li><li>설치 후 다시 시작 (약 1~3분)</li><li>문제가 생기면 이전 버전으로 자동 복구</li></ol>
+  </div>
+</div>
+
+<div>
+  <div class="card">
+    <h3>인터넷이 막힌 경우: 파일로 업데이트</h3>
+    <p class="small muted">협의회 배포 페이지에서 <b>offline-버전.zip</b> 파일을 받아 올리세요. 같은 방식으로 서명 확인 후 설치합니다.</p>
+    <form method="post" enctype="multipart/form-data" action="{{ url_for('update.upload') }}">
+      <input type="hidden" name="csrf" value="{{ csrf_token }}">
+      <input type="file" name="file" accept=".zip" required>
+      <p><button class="btn ghost sm" {{ 'disabled' if not state }}>파일로 업데이트</button></p>
+    </form>
+  </div>
+
+  {% if state and state.previous %}
+  <div class="card">
+    <h3>이전 버전으로 되돌리기</h3>
+    <p class="small muted">새 버전에 문제가 있을 때 v{{ state.previous }}(으)로 되돌립니다. 새 버전이 데이터 구조를 바꿨다면 업데이트 직전 백업으로 복원되어 그 뒤의 응답이 사라질 수 있습니다.</p>
+    <form method="post" action="{{ url_for('update.rollback') }}" onsubmit="return confirm('v{{ state.previous }}(으)로 되돌릴까요?')">
+      <input type="hidden" name="csrf" value="{{ csrf_token }}"><button class="btn ghost sm">v{{ state.previous }}(으)로 되돌리기</button></form>
+  </div>
+  {% endif %}
+
+  <div class="card">
+    <h3>자동 백업 (최근 10개)</h3>
+    {% for b in backups %}<div class="small">{{ b.name }}</div>{% else %}<div class="small muted">아직 없습니다.</div>{% endfor %}
+    <div class="hint">위치: data/backups 폴더</div>
+  </div>
+  <p class="small muted">확인 주소: {{ url }}<br>업데이트 확인 때 보내는 정보는 현재 버전 번호뿐이며, 설문·응답 데이터는 전송하지 않습니다.</p>
+</div>
+</div>
+{% endblock %}

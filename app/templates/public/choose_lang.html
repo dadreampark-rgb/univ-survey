@@ -1,0 +1,11 @@
+{% extends "public/base.html" %}
+{% block title %}{{ s.title|pick(lang) }}{% endblock %}
+{% block body %}
+<div class="hero"><h1>{{ s.title|pick(lang) }}</h1>
+  <p>{% for l in s.languages %}{{ t(l, 'choose_lang') }}{{ ' · ' if not loop.last }}{% endfor %}</p></div>
+<div class="body">
+  {% for l in s.languages %}
+    <a class="langbtn" href="{{ action }}?lang={{ l }}">{{ LANGUAGES[l] }}</a>
+  {% endfor %}
+</div>
+{% endblock %}

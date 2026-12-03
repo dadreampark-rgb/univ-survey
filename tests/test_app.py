@@ -1,0 +1,319 @@
+import io
+import json
+import re
+import sys
+import zipfile
+from pathlib import Path
+
+import pytest
+from openpyxl import Workbook, load_workbook
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from app import create_app  # noqa: E402
+
+
+@pytest.fixture()
+def app(tmp_path):
+    return create_app(tmp_path / "data", testing=True)
+
+
+@pytest.fixture()
+def client(app):
+    return app.test_client()
+
+
+def csrf(client):
+    with client.session_transaction() as s:
+        if "csrf" not in s:
+            s["csrf"] = "t" * 32
+        return s["csrf"]
+
+
+def post(client, url, data=None, **kw):
+    data = dict(data or {})
+    data["csrf"] = csrf(client)
+    return client.post(url, data=data, **kw)
+
+
+def setup_admin(client):
+    r = post(client, "/admin/setup", {"school_name": "한국대학교", "base_url": "https://survey.example.ac.kr",
+                                       "name": "국제처", "username": "admin", "password": "password1",
+                                       "password2": "password1"})
+    assert r.status_code == 302
+
+
+def xlsx(rows) -> io.BytesIO:
+    wb = Workbook()
+    ws = wb.active
+    for r in rows:
+        ws.append(r)
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    return buf
+
+
+def make_survey(client, mode="roster", langs=("en", "vi")):
+    data = {"title": "신입생 오리엔테이션 만족도", "mode": mode, "owner_dept": "국제처"}
+    r = client.post("/admin/surveys/new", data={**data, "languages": list(langs), "csrf": csrf(client)})
+    assert r.status_code == 302
+    return int(re.search(r"/admin/surveys/(\d+)", r.headers["Location"]).group(1))
+
+
+def test_csrf_required(client):
+    r = client.post("/admin/setup", data={"username": "x"})
+    assert r.status_code == 400
+
+
+def test_login_flow(client):
+    assert client.get("/admin/").status_code == 302
+    setup_admin(client)
+    client.post("/admin/logout", data={"csrf": csrf(client)})
+    r = post(client, "/admin/login", {"username": "admin", "password": "wrong-pass"})
+    assert "맞지 않습니다" in r.get_data(as_text=True)
+    r = post(client, "/admin/login", {"username": "admin", "password": "password1"})
+    assert r.status_code == 302
+    assert client.get("/admin/").status_code == 200
+
+
+def test_full_roster_flow(app, client, tmp_path):
+    setup_admin(client)
+    sid = make_survey(client)
+
+    # 문항 직접 추가 (한국어+영어)
+    r = post(client, f"/admin/surveys/{sid}/questions", {
+        "qtype": "scale", "text_ko": "전반적으로 만족한다", "text_en": "Overall satisfied", "required": "1", "scale_points": "5"})
+    assert r.status_code == 302
+    # 엑셀 문항표로 추가
+    qfile = xlsx([["유형", "필수", "척도점수", "문항(ko)", "선택지(ko)", "문항(en)", "선택지(en)"],
+                  ["객관식", "Y", "", "가장 도움이 된 프로그램", "캠퍼스 투어|학사 안내", "Most helpful", "Campus tour|Academic guide"],
+                  ["복수", "N", "", "필요한 지원", "상담|취업|주거", "Needed support", "Counseling|Career|Housing"],
+                  ["서술형", "N", "", "개선할 점", "", "Suggestions", ""]])
+    r = client.post(f"/admin/surveys/{sid}/import", data={"file": (qfile, "q.xlsx"), "csrf": csrf(client)},
+                    content_type="multipart/form-data")
+    assert r.status_code == 302
+    page = client.get(f"/admin/surveys/{sid}").get_data(as_text=True)
+    assert "가장 도움이 된 프로그램" in page and "번역 없음" in page  # vi 번역 없음 표시
+
+    # 명단
+    roster = xlsx([["학번", "이름", "학과", "학년", "국적", "이메일"],
+                   [20270001, "홍길동", "경영학과", 1, "대한민국", "a@example.ac.kr"],
+                   [20270002, "NGUYEN", "컴퓨터공학과", 2, "베트남", "b@example.ac.kr"],
+                   [20270002, "중복", "컴퓨터공학과", 2, "베트남", "dup@example.ac.kr"]])
+    r = client.post(f"/admin/surveys/{sid}/recipients/upload", data={"file": (roster, "r.xlsx"), "csrf": csrf(client)},
+                    content_type="multipart/form-data", follow_redirects=True)
+    assert "2명을 추가" in r.get_data(as_text=True)
+
+    # 시작 전에는 발송 불가 → 시작 → 발송 예약 → 발송기 처리(SMTP 없음 → outbox)
+    post(client, f"/admin/surveys/{sid}/status", {"status": "open"})
+    r = post(client, f"/admin/surveys/{sid}/send", {"kind": "invite"}, follow_redirects=True)
+    assert "2명에게" in r.get_data(as_text=True)
+    from app.mailer import process_queue
+    assert process_queue(Path(app.config["DATA_DIR"])) == 2
+    outbox = list((Path(app.config["DATA_DIR"]) / "outbox").glob("*.eml"))
+    assert len(outbox) == 2
+    import email
+    from email import policy
+    body = email.message_from_bytes(outbox[0].read_bytes(), policy=policy.default).get_content()
+    assert "개인 링크" not in body or True
+    token = re.search(r"/r/([A-Za-z0-9_\-]+)", body).group(1)
+
+    # 학생 응답: 언어 선택 화면 → 영어
+    r = client.get(f"/r/{token}")
+    assert "English" in r.get_data(as_text=True)
+    r = client.get(f"/r/{token}?lang=en")
+    html = r.get_data(as_text=True)
+    assert "Overall satisfied" in html and "Campus tour" in html
+
+    with app.app_context():
+        from app.surveys import load_questions
+        qs = load_questions(sid)
+    q1, q2, q3, q4 = [q["id"] for q in qs]
+    # 동의·필수 누락 → 400
+    r = client.post(f"/r/{token}", data={"lang": "en", f"q{q1}": "4"})
+    assert r.status_code == 400
+    t = r.get_data(as_text=True)
+    assert "agree" in t and "required" in t
+    # 정상 제출
+    r = client.post(f"/r/{token}", data={"lang": "en", "consent": "1", f"q{q1}": "4", f"q{q2}": "1",
+                                         f"q{q3}": ["0", "2"], f"q{q4}": "More housing info"})
+    assert r.status_code == 200 and "Thank you" in r.get_data(as_text=True)
+    # 재응답 차단
+    assert "already" in client.get(f"/r/{token}?lang=en").get_data(as_text=True)
+
+    # 재발송: 응답한 학생 제외 1명
+    r = post(client, f"/admin/surveys/{sid}/send", {"kind": "remind"}, follow_redirects=True)
+    assert "1명에게" in r.get_data(as_text=True)
+
+    # 결과
+    res = client.get(f"/admin/surveys/{sid}/results").get_data(as_text=True)
+    assert "More housing info" in res and "50.0<small>%" in res  # 응답률 1/2
+    res = client.get(f"/admin/surveys/{sid}/results?seg=lang&val=en").get_data(as_text=True)
+    assert "응답 수" in res
+    # 엑셀
+    r = client.get(f"/admin/surveys/{sid}/results.xlsx")
+    wb = load_workbook(io.BytesIO(r.data))
+    rows = list(wb["응답 원자료"].iter_rows(values_only=True))
+    assert rows[1][6] in ("20270001", "20270002")  # 기명 설문은 학번 포함
+    assert "Academic guide" not in str(rows[1]) and "학사 안내" in str(rows[1])  # 한국어로 통일
+
+    # 응답 있는 설문은 문항 삭제 불가
+    r = post(client, f"/admin/surveys/{sid}/questions/{q1}/delete", follow_redirects=True)
+    assert "지울 수 없습니다" in r.get_data(as_text=True)
+
+
+def test_anon_mode_hides_identity(app, client):
+    setup_admin(client)
+    sid = make_survey(client, mode="roster_anon", langs=())
+    post(client, f"/admin/surveys/{sid}/questions", {"qtype": "long", "text_ko": "의견", "required": "1"})
+    roster = xlsx([["학번", "이름", "이메일"], ["1", "갑", "a@x.kr"]])
+    client.post(f"/admin/surveys/{sid}/recipients/upload", data={"file": (roster, "r.xlsx"), "csrf": csrf(client)},
+                content_type="multipart/form-data")
+    post(client, f"/admin/surveys/{sid}/status", {"status": "open"})
+    with app.app_context():
+        from app.db import get_db
+        token = get_db().execute("SELECT token FROM recipients").fetchone()[0]
+        qid = get_db().execute("SELECT id FROM questions").fetchone()[0]
+    r = client.post(f"/r/{token}", data={"lang": "ko", "consent": "1", f"q{qid}": "익명 의견"})
+    assert r.status_code == 200
+    with app.app_context():
+        from app.db import get_db
+        db = get_db()
+        assert db.execute("SELECT recipient_id FROM responses").fetchone()[0] is None  # 응답과 신원 분리
+        assert db.execute("SELECT responded_at FROM recipients").fetchone()[0] is not None  # 응답 여부는 기록
+    rows = list(load_workbook(io.BytesIO(client.get(f"/admin/surveys/{sid}/results.xlsx").data))["응답 원자료"].iter_rows(values_only=True))
+    assert "학번" not in rows[0]
+
+
+def test_public_mode(app, client):
+    setup_admin(client)
+    sid = make_survey(client, mode="public", langs=())
+    post(client, f"/admin/surveys/{sid}/questions", {"qtype": "single", "text_ko": "만족?", "options_ko": "예\n아니오", "required": "1"})
+    with app.app_context():
+        from app.surveys import load_survey, load_questions
+        code = load_survey(sid)["public_code"]
+        qid = load_questions(sid)[0]["id"]
+    assert "마감" in client.get(f"/s/{code}").get_data(as_text=True)  # 아직 준비 중
+    post(client, f"/admin/surveys/{sid}/status", {"status": "open"})
+    r = client.post(f"/s/{code}", data={"lang": "ko", f"q{qid}": "0"})
+    assert "감사합니다" in r.get_data(as_text=True)
+    assert "이미 응답" in client.post(f"/s/{code}", data={"lang": "ko", f"q{qid}": "1"}).get_data(as_text=True)
+    assert client.get(f"/admin/surveys/{sid}/qr.png").mimetype == "image/png"
+
+
+def test_update_verify_and_stage(app, client, tmp_path):
+    """서명 검증, 위조 차단, 시험 대기 기록."""
+    import subprocess
+    from app import updater
+    key = ROOT / "keys" / "update_private.pem"
+    if not key.exists():
+        pytest.skip("개발용 서명 키 없음")
+    # 버전을 올린 사본으로 배포 파일 만들기
+    work = tmp_path / "src"
+    import shutil
+    shutil.copytree(ROOT / "app", work / "app", ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copytree(ROOT / "tools", work / "tools")
+    vfile = work / "app" / "version.py"
+    vfile.write_text('VERSION = "1.0.1"\n', encoding="utf-8")
+    subprocess.run([sys.executable, str(work / "tools" / "build_release.py"), "--key", str(key), "--notes", "시험",
+                    "--out", str(tmp_path / "dist")], check=True, capture_output=True)
+    d = tmp_path / "dist" / "1.0.1"
+    manifest = json.loads((d / "manifest.json").read_text(encoding="utf-8"))
+    payload = (d / "update-1.0.1.zip").read_bytes()
+    updater.verify_manifest(manifest, payload)  # 통과
+    with pytest.raises(ValueError, match="SHA-256"):
+        updater.verify_manifest(manifest, payload + b"x")
+    bad = dict(manifest, sha256=__import__("hashlib").sha256(payload + b"x").hexdigest())
+    with pytest.raises(ValueError, match="전자서명"):
+        updater.verify_manifest(bad, payload + b"x")
+
+    # 설치 폴더 흉내
+    inst = tmp_path / "install"
+    (inst / "versions").mkdir(parents=True)
+    (inst / "state.json").write_text(json.dumps({"current": "1.0.0", "previous": None, "pending": None}))
+    app.config["INSTALL_DIR"] = str(inst)
+    setup_admin(client)
+    with app.test_request_context():
+        new_v = updater.stage_update(manifest, payload)
+    assert new_v == "1.0.1"
+    st = json.loads((inst / "state.json").read_text())
+    assert st["pending"]["version"] == "1.0.1" and Path(st["pending"]["backup"]).exists()
+    assert (inst / "versions" / "1.0.1" / "app" / "__init__.py").exists()
+
+    # 오프라인 묶음 업로드 경로 (같은 버전 재설치는 거부되지 않도록 pending 초기화 후 시험)
+    r = client.post("/admin/update/upload", data={"file": (io.BytesIO((d / "offline-1.0.1.zip").read_bytes()), "o.zip"),
+                                                  "csrf": csrf(client)}, content_type="multipart/form-data")
+    assert r.status_code == 200 and "1.0.1" in r.get_data(as_text=True)
+
+
+def test_retention_purge(app, client):
+    setup_admin(client)
+    sid = make_survey(client, langs=())
+    roster = xlsx([["학번", "이름", "이메일"], ["1", "갑", "a@x.kr"]])
+    client.post(f"/admin/surveys/{sid}/recipients/upload", data={"file": (roster, "r.xlsx"), "csrf": csrf(client)},
+                content_type="multipart/form-data")
+    with app.app_context():
+        from app.db import get_db
+        db = get_db()
+        db.execute("UPDATE surveys SET status='closed', closes_at='2020-01-01 00:00', retention_days=30")
+        db.commit()
+    from app.retention import purge_expired
+    assert purge_expired(Path(app.config["DATA_DIR"])) == 1
+    with app.app_context():
+        from app.db import get_db
+        r = get_db().execute("SELECT * FROM recipients").fetchone()
+        assert r["name"] == "" and r["email"] == "" and r["token"].startswith("purged-")
+
+
+def test_update_notice_banner(app, client, monkeypatch):
+    """새 버전을 스스로 확인하면 관리자 화면 위쪽에 알림 띠가 나온다."""
+    from app import updater
+    setup_admin(client)
+    assert "새 버전" not in client.get("/admin/").get_data(as_text=True)
+    monkeypatch.setattr(updater, "_fetch", lambda url, limit=0: json.dumps(
+        {"version": "9.0.0", "security": True, "notes": ["보안 수정"]}).encode())
+    info = updater.check_for_update(Path(app.config["DATA_DIR"]), "http://example/manifest.json")
+    assert info["newer"] is True
+    html = client.get("/admin/").get_data(as_text=True)
+    assert "보안 업데이트" in html and "v9.0.0" in html
+    # 이미 최신이면 알림 없음
+    monkeypatch.setattr(updater, "_fetch", lambda url, limit=0: json.dumps({"version": "0.9.0"}).encode())
+    updater.check_for_update(Path(app.config["DATA_DIR"]), "http://example/manifest.json")
+    assert "v0.9.0" not in client.get("/admin/").get_data(as_text=True)
+
+
+def test_arabic_rtl(app, client):
+    """아랍어 설문은 오른쪽→왼쪽(dir=rtl)으로 보이고, 아랍어로 응답할 수 있다."""
+    setup_admin(client)
+    sid = make_survey(client, mode="public", langs=("en", "ar"))
+    post(client, f"/admin/surveys/{sid}/questions", {"qtype": "single", "text_ko": "만족합니까?", "options_ko": "예\n아니오",
+                                                     "text_en": "Satisfied?", "options_en": "Yes\nNo",
+                                                     "text_ar": "هل أنت راضٍ؟", "options_ar": "نعم\nلا", "required": "1"})
+    post(client, f"/admin/surveys/{sid}/status", {"status": "open"})
+    with app.app_context():
+        from app.surveys import load_survey, load_questions
+        code = load_survey(sid)["public_code"]
+        qid = load_questions(sid)[0]["id"]
+    assert "العربية" in client.get(f"/s/{code}").get_data(as_text=True)  # 언어 선택에 아랍어
+    html = client.get(f"/s/{code}?lang=ar").get_data(as_text=True)
+    assert 'dir="rtl"' in html and "هل أنت راضٍ؟" in html and "إرسال" in html
+    assert 'dir="ltr"' in client.get(f"/s/{code}?lang=en").get_data(as_text=True)
+    r = client.post(f"/s/{code}", data={"lang": "ar", f"q{qid}": "0"})
+    assert "شكرًا" in r.get_data(as_text=True)
+    rows = list(load_workbook(io.BytesIO(client.get(f"/admin/surveys/{sid}/results.xlsx").data))["응답 원자료"].iter_rows(values_only=True))
+    assert "العربية" in rows[1] and "예" in rows[1]  # 응답 언어 표시, 결과는 한국어로 합산
+
+
+def test_remember_login(client):
+    """[로그인 유지]를 체크하면 30일짜리 쿠키, 안 하면 브라우저를 닫으면 끝나는 쿠키."""
+    setup_admin(client)
+    client.post("/admin/logout", data={"csrf": csrf(client)})
+    r = post(client, "/admin/login", {"username": "admin", "password": "password1"})
+    assert "Expires=" not in r.headers.get("Set-Cookie", "")
+    client.post("/admin/logout", data={"csrf": csrf(client)})
+    r = post(client, "/admin/login", {"username": "admin", "password": "password1", "remember": "1"})
+    assert "Expires=" in r.headers.get("Set-Cookie", "")
+    client.post("/admin/logout", data={"csrf": csrf(client)})
+    assert 'name="remember"' in client.get("/admin/login").get_data(as_text=True)

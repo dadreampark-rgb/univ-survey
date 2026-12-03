@@ -1,0 +1,27 @@
+{% extends "admin/base.html" %}
+{% block title %}새 설문{% endblock %}
+{% block body %}
+<div style="max-width:720px">
+<h1>새 설문 만들기</h1>
+<form method="post" class="card">
+  <input type="hidden" name="csrf" value="{{ csrf_token }}">
+  <label>설문 제목 (한국어)</label>
+  <input type="text" name="title" required placeholder="예: 2027학년도 1학기 신입생 오리엔테이션 만족도 조사">
+  <label>담당 부서</label>
+  <input type="text" name="owner_dept" placeholder="예: 국제처, 학생처">
+  <label>응답 방식</label>
+  {% for k, v in MODES.items() %}
+    <label class="check"><input type="radio" name="mode" value="{{ k }}" {{ 'checked' if k == 'roster' }}> {{ v }}</label>
+  {% endfor %}
+  <div class="hint">학생별 개인 링크: 명단을 올리면 학생마다 링크가 만들어져 누가 응답했는지 알 수 있습니다. 강의 평가처럼 민감한 설문은 '익명 분리'를 고르세요.</div>
+  <label>설문 언어 (한국어는 기본)</label>
+  <div class="langs">
+    {% for code, name in LANGUAGES.items() if code != 'ko' %}
+      <label><input type="checkbox" name="languages" value="{{ code }}"> {{ name }}</label>
+    {% endfor %}
+  </div>
+  <div class="hint">외국인 유학생 설문은 영어·중국어·베트남어 등을 고르면 학생이 첫 화면에서 언어를 선택합니다.</div>
+  <p style="margin-top:22px"><button class="btn teal">만들고 문항 추가하기</button></p>
+</form>
+</div>
+{% endblock %}

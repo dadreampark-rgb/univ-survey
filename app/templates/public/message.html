@@ -1,0 +1,9 @@
+{% extends "public/base.html" %}
+{% block title %}{{ title }}{% endblock %}
+{% block body %}
+<div class="msg">
+  <div class="ic{{ '' if ok is defined and ok else ' info' }}" aria-hidden="true"></div>
+  <h1>{{ title }}</h1>
+  {% if body is defined and body %}<p class="muted">{{ body }}</p>{% endif %}
+</div>
+{% endblock %}

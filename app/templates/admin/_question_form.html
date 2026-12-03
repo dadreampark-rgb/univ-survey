@@ -1,0 +1,36 @@
+{% set cur = q if q is defined else none %}
+<div class="grid g2">
+  <div><label>문항 유형</label>
+    <select name="qtype" id="qtype" onchange="syncType()">
+      {% for k, v in QTYPES.items() %}<option value="{{ k }}" {{ 'selected' if cur and cur.qtype == k }}>{{ v }}</option>{% endfor %}
+    </select></div>
+  <div id="pts-box"><label>척도 점수</label>
+    <select name="scale_points">
+      <option value="5" {{ 'selected' if not cur or cur.scale_points == 5 }}>5점</option>
+      <option value="7" {{ 'selected' if cur and cur.scale_points == 7 }}>7점</option>
+    </select></div>
+</div>
+<label class="check"><input type="checkbox" name="required" value="1" {{ 'checked' if not cur or cur.required }}> 필수 응답</label>
+<div class="grid {{ 'g2' if s.languages|length > 1 }}">
+{% for l in s.languages %}
+  <div class="card tight" style="margin:6px 0;background:{{ '#fff' if l == 'ko' else 'var(--bg)' }}">
+    <b class="small">{{ LANGUAGES[l] }}{{ ' (기본)' if l == 'ko' }}</b>
+    <label>문항</label>
+    <textarea dir="auto" name="text_{{ l }}" style="min-height:56px" {{ 'required' if l == 'ko' }}>{{ cur.text.get(l, '') if cur else '' }}</textarea>
+    <div class="opt-box">
+      <label>선택지 (한 줄에 하나)</label>
+      <textarea dir="auto" name="options_{{ l }}" placeholder="{{ '매우 만족\n만족\n보통' if l == 'ko' else '' }}">{% if cur %}{% for o in cur.options %}{{ o.get(l, '') }}
+{% endfor %}{% endif %}</textarea>
+    </div>
+  </div>
+{% endfor %}
+</div>
+{% if s.languages|length > 1 %}<div class="hint">번역을 비워 두면 그 언어 화면에는 한국어(또는 영어)가 대신 표시됩니다. 선택지는 언어마다 같은 순서로 적어 주세요.</div>{% endif %}
+<script>
+function syncType(){
+  var t=document.getElementById('qtype').value;
+  document.getElementById('pts-box').style.display = t==='scale' ? '' : 'none';
+  document.querySelectorAll('.opt-box').forEach(function(b){ b.style.display = (t==='single'||t==='multi') ? '' : 'none'; });
+}
+syncType();
+</script>

@@ -1,0 +1,45 @@
+{% extends "public/base.html" %}
+{% block title %}{{ s.title|pick(lang) }}{% endblock %}
+{% block body %}
+<div class="hero">
+  <h1>{{ s.title|pick(lang) }}</h1>
+  {% set d = s.description|pick(lang) %}{% if d %}<p style="white-space:pre-line">{{ d }}</p>{% endif %}
+  {% if s.languages|length > 1 %}
+  <div class="langsw">{% for l in s.languages %}<a href="{{ action }}?lang={{ l }}" class="{{ 'on' if l == lang }}">{{ LANGUAGES[l] }}</a>{% endfor %}</div>
+  {% endif %}
+</div>
+<form method="post" action="{{ action }}" class="body">
+  <input type="hidden" name="lang" value="{{ lang }}">
+  {% for e in errors %}<div class="flash error">{{ e }}</div>{% endfor %}
+
+  {% if s.mode != 'roster' %}<div class="anon">{{ t(lang, 'anon_note') }}</div>{% endif %}
+
+  {% for q in questions %}
+  {% set key = 'q' ~ q.id %}{% set cur = values.get(key, []) %}
+  <div class="pq {{ 'miss' if missing is defined and q.id in missing }}">
+    <div class="qt"><span class="qn">{{ loop.index }}</span><span>{{ q.text|pick(lang) }}{% if q.required %}<span class="req">{{ t(lang, 'required') }}</span>{% endif %}</span></div>
+    {% if q.qtype == 'single' %}
+      {% for o in q.options %}<label class="opt"><input type="radio" name="{{ key }}" value="{{ loop.index0 }}" {{ 'checked' if (loop.index0|string) in cur }}> {{ o|pick(lang) }}</label>{% endfor %}
+    {% elif q.qtype == 'multi' %}
+      <div class="small muted">{{ t(lang, 'select_many') }}</div>
+      {% for o in q.options %}<label class="opt"><input type="checkbox" name="{{ key }}" value="{{ loop.index0 }}" {{ 'checked' if (loop.index0|string) in cur }}> {{ o|pick(lang) }}</label>{% endfor %}
+    {% elif q.qtype == 'scale' %}
+      <div class="scale">{% for i in range(1, q.scale_points + 1) %}<label><input type="radio" name="{{ key }}" value="{{ i }}" {{ 'checked' if (i|string) in cur }}>{{ i }}</label>{% endfor %}</div>
+      <div class="scale-ends"><span>1 {{ t(lang, 'scale_low') }}</span><span>{{ q.scale_points }} {{ t(lang, 'scale_high') }}</span></div>
+    {% elif q.qtype == 'short' %}
+      <input type="text" name="{{ key }}" maxlength="500" value="{{ cur[0] if cur else '' }}">
+    {% else %}
+      <textarea name="{{ key }}" maxlength="5000">{{ cur[0] if cur else '' }}</textarea>
+    {% endif %}
+  </div>
+  {% endfor %}
+
+  {% if need_consent %}
+  <div class="consent">
+    <b>{{ t(lang, 'consent_title') }}</b><br>{{ t(lang, 'consent_body', days=s.retention_days) }}
+    <label class="check" style="margin-top:10px;font-weight:700"><input type="checkbox" name="consent" value="1" {{ 'checked' if request.form.get('consent') }}> {{ t(lang, 'consent_agree') }}</label>
+  </div>
+  {% endif %}
+  <button class="btn submit">{{ t(lang, 'submit') }}</button>
+</form>
+{% endblock %}

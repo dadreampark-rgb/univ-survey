@@ -1,0 +1,18 @@
+<div class="between pagehead">
+  <div>
+    <a href="{{ url_for('admin.dashboard') }}" class="back">설문 목록</a>
+    <h1 style="margin:4px 0 0">{{ s.title.ko }}</h1>
+    <div class="muted small"><span class="badge {{ s.status }}">{{ {'draft':'준비 중','open':'진행 중','closed':'마감'}[s.status] }}</span>
+      {{ s.owner_dept }} · {% for l in s.languages %}{{ LANGUAGES[l] }}{{ ', ' if not loop.last }}{% endfor %}</div>
+  </div>
+  <form method="post" action="{{ url_for('admin.survey_status', sid=s.id) }}" class="row">
+    <input type="hidden" name="csrf" value="{{ csrf_token }}">
+    {% if s.status != 'open' %}<button class="btn teal" name="status" value="open">설문 시작</button>{% endif %}
+    {% if s.status == 'open' %}<button class="btn red" name="status" value="closed">설문 마감</button>{% endif %}
+  </form>
+</div>
+<div class="steps">
+  <a href="{{ url_for('admin.survey_edit', sid=s.id) }}" class="{{ 'on' if step == 1 }}"><i>1</i><span>설문 작성<small>제목, 문항, 언어</small></span></a>
+  <a href="{{ url_for('admin.recipients', sid=s.id) }}" class="{{ 'on' if step == 2 }}"><i>2</i><span>대상과 발송<small>명단, 메일, 링크, QR</small></span></a>
+  <a href="{{ url_for('admin.results', sid=s.id) }}" class="{{ 'on' if step == 3 }}"><i>3</i><span>결과<small>응답률, 통계, 내려받기</small></span></a>
+</div>

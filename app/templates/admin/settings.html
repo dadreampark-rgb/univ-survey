@@ -1,0 +1,69 @@
+{% extends "admin/base.html" %}
+{% block title %}설정{% endblock %}
+{% block body %}
+<h1>설정</h1>
+<div class="grid g2" style="align-items:start">
+<form method="post" class="card">
+  <input type="hidden" name="csrf" value="{{ csrf_token }}">
+  <h2>학교 정보</h2>
+  <label>학교 이름</label><input type="text" name="school_name" value="{{ v.school_name }}">
+  <label>접속 주소</label><input type="url" name="base_url" value="{{ v.base_url }}">
+  <div class="hint">학생에게 보내는 링크의 앞부분. 예: https://survey.한국대.ac.kr</div>
+
+  <h2 style="margin-top:24px">메일 서버 (학교 SMTP)</h2>
+  <div class="grid g2">
+    <div><label>서버 주소</label><input type="text" name="smtp_host" value="{{ v.smtp_host }}" placeholder="smtp.한국대.ac.kr"></div>
+    <div><label>포트</label><input type="number" name="smtp_port" value="{{ v.smtp_port }}"></div>
+  </div>
+  <label>보안 연결</label>
+  <select name="smtp_tls">
+    {% for k, lab in [('starttls','STARTTLS (보통 587번)'),('ssl','SSL (보통 465번)'),('none','사용 안 함 (학내망 전용)')] %}
+      <option value="{{ k }}" {{ 'selected' if v.smtp_tls == k }}>{{ lab }}</option>{% endfor %}
+  </select>
+  <div class="grid g2">
+    <div><label>계정</label><input type="text" name="smtp_user" value="{{ v.smtp_user }}"></div>
+    <div><label>비밀번호</label><input type="password" name="smtp_password" placeholder="{{ '저장됨 (바꿀 때만 입력)' if v.smtp_password else '' }}"></div>
+  </div>
+  <label>보내는 주소</label><input type="email" name="mail_from" value="{{ v.mail_from }}" placeholder="survey@한국대.ac.kr">
+  <div class="grid g2">
+    <div><label>분당 발송 한도</label><input type="number" name="mail_per_minute" value="{{ v.mail_per_minute }}"></div>
+    <div><label>하루 발송 한도</label><input type="number" name="mail_per_day" value="{{ v.mail_per_day }}"></div>
+  </div>
+  <div class="hint">학교 메일 서버의 발송 제한보다 낮게 정하세요. 한도를 넘는 메일은 다음 날 이어서 보냅니다.</div>
+
+  <h2 style="margin-top:24px">업데이트</h2>
+  <label>업데이트 확인 주소</label><input type="url" name="update_url" value="{{ v.update_url }}" placeholder="비워 두면 협의회 기본 배포 주소">
+  <p style="margin-top:18px"><button class="btn teal">설정 저장</button></p>
+</form>
+
+<div>
+  <form method="post" action="{{ url_for('admin.test_mail') }}" class="card">
+    <input type="hidden" name="csrf" value="{{ csrf_token }}">
+    <h3>메일 발송 시험</h3>
+    <div class="row"><input type="email" name="to" placeholder="받을 주소" required style="flex:1"><button class="btn sm">시험 발송</button></div>
+  </form>
+
+  <div class="card">
+    <h3>담당자 계정</h3>
+    <table>{% for a in admins %}<tr><td><b>{{ a.username }}</b></td><td>{{ a.name }}</td><td class="small muted">{{ a.created_at[:10] }}</td></tr>{% endfor %}</table>
+    <form method="post" action="{{ url_for('admin.add_admin') }}" style="margin-top:10px">
+      <input type="hidden" name="csrf" value="{{ csrf_token }}">
+      <div class="grid g3"><input type="text" name="username" placeholder="아이디" required><input type="text" name="name" placeholder="이름·부서"><input type="password" name="password" placeholder="비밀번호 8자+" required></div>
+      <p><button class="btn ghost sm">담당자 추가</button></p>
+    </form>
+  </div>
+
+  <form method="post" action="{{ url_for('admin.change_password') }}" class="card">
+    <input type="hidden" name="csrf" value="{{ csrf_token }}">
+    <h3>내 비밀번호 바꾸기</h3>
+    <div class="grid g2"><input type="password" name="current" placeholder="현재 비밀번호" required><input type="password" name="new" placeholder="새 비밀번호 (8자+)" required></div>
+    <p><button class="btn ghost sm">바꾸기</button></p>
+  </form>
+
+  <div class="card">
+    <h3>최근 작업 기록</h3>
+    <div style="max-height:280px;overflow:auto"><table>{% for l in logs %}<tr><td class="small muted" style="white-space:nowrap">{{ l.at[5:16] }}</td><td class="small">{{ l.admin }}</td><td class="small">{{ l.action }} <span class="muted">{{ l.detail }}</span></td></tr>{% endfor %}</table></div>
+  </div>
+</div>
+</div>
+{% endblock %}

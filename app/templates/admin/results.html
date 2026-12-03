@@ -1,0 +1,62 @@
+{% extends "admin/base.html" %}
+{% block title %}결과 · {{ s.title.ko }}{% endblock %}
+{% block body %}
+<div class="noprint">{% set step = 3 %}{% include "admin/_steps.html" %}</div>
+
+{% if print_mode %}
+<div style="border-bottom:2px solid var(--ink);padding-bottom:10px;margin-bottom:18px">
+  <div class="muted small">{{ school }} {{ s.owner_dept }}</div>
+  <h1 style="margin:4px 0">{{ s.title.ko }} 결과 보고</h1>
+  <div class="muted small">출력일 {{ now if now is defined else '' }} · 대학 설문조사 자동화 프로그램 v{{ VERSION }}</div>
+</div>
+{% endif %}
+
+<div class="card tight noprint">
+  <form method="get" class="row">
+    <b class="small">집단별 보기</b>
+    {% set labels = {'dept':'학과','grade':'학년','nationality':'국적','lang':'응답 언어'} %}
+    <select name="seg" onchange="this.form.val.value='';this.form.submit()" style="width:auto">
+      <option value="">전체</option>
+      {% for c, vals in seg_opts.items() if vals %}<option value="{{ c }}" {{ 'selected' if seg_col == c }}>{{ labels[c] }}</option>{% endfor %}
+    </select>
+    {% if seg_col %}
+    <select name="val" onchange="this.form.submit()" style="width:auto">
+      {% for v in seg_opts[seg_col] %}<option value="{{ v }}" {{ 'selected' if seg_val == v }}>{{ LANGUAGES.get(v, v) if seg_col == 'lang' else v }}</option>{% endfor %}
+    </select>
+    {% else %}<input type="hidden" name="val">{% endif %}
+    <span style="flex:1"></span>
+    <a class="btn ghost sm" href="{{ url_for('admin.results', sid=s.id, seg=seg_col or '', val=seg_val or '', print=1) }}" target="_blank">인쇄·PDF용 보기</a>
+    <a class="btn sm" href="{{ url_for('admin.results_export', sid=s.id) }}">엑셀 내려받기</a>
+  </form>
+</div>
+{% if print_mode %}<script>window.addEventListener('load',()=>setTimeout(()=>window.print(),400));</script>{% endif %}
+
+<div class="stats">
+  <div class="kpi"><div class="v">{{ st.n }}<small>건</small></div><div class="l">응답 수{% if seg_col %} ({{ seg_val }}){% endif %}</div></div>
+  {% if rates.total %}
+  <div class="kpi"><div class="v">{{ rates.rate }}<small>%</small></div><div class="l">응답률 ({{ rates.done }}/{{ rates.total }}명)</div></div>
+  {% endif %}
+  <div class="kpi"><div class="v">{{ st.questions|length }}<small>문항</small></div><div class="l">문항 수</div></div>
+  <div class="kpi"><div class="v">{{ st.by_lang|length }}<small>개</small></div><div class="l">응답 언어 {% for l, n in st.by_lang.items() %}{{ LANGUAGES.get(l, l) }} {{ n }}{{ ', ' if not loop.last }}{% endfor %}</div></div>
+</div>
+
+{% if hidden %}
+<div class="notice warn">익명 설문이라 응답이 {{ MIN_GROUP }}건 미만인 집단의 결과는 표시하지 않습니다 (개인 추정 방지).</div>
+{% elif st.n == 0 %}
+<div class="card" style="text-align:center;padding:50px"><h2>아직 응답이 없습니다</h2><p class="muted">학생이 응답하면 여기에 바로 나타납니다.</p></div>
+{% else %}
+{% for item in st.questions %}
+<div class="card">
+  <div class="qhead" style="margin-bottom:12px"><span class="qno">Q{{ loop.index }}</span>
+    <div><b>{{ item.q.text.ko }}</b><div class="muted small">응답 {{ item.n }}건{% if item.mean is defined %} · 평균 <b>{{ item.mean }}</b> / {{ item.q.scale_points }} (표준편차 {{ item.sd }}){% endif %}</div></div></div>
+  {% if item.rows is defined %}
+    {% for r in item.rows %}
+      <div class="statrow{{ ' lead' if r.count and r.count == item.rows|map(attribute='count')|max }}"><span>{{ r.label }}{% if item.q.qtype == 'scale' %}점{% endif %}</span><div class="bar"><i style="width:{{ r.pct }}%"></i></div><span class="n">{{ r.pct }}% ({{ r.count }})</span></div>
+    {% endfor %}
+  {% else %}
+    <div class="texts">{% for tx in item.texts %}<div>{{ tx }}</div>{% else %}<div class="muted">응답 없음</div>{% endfor %}</div>
+  {% endif %}
+</div>
+{% endfor %}
+{% endif %}
+{% endblock %}
