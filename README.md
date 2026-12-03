@@ -29,3 +29,7 @@ python -m venv .venv && .venv/Scripts/pip install -r requirements.txt pytest req
 .venv/Scripts/python -m app.server --port 8080 --data ./data   # 개발 실행 (버튼 업데이트는 설치본에서만 동작)
 .venv/Scripts/python -m pytest tests                            # 시험
 ```
+
+## 라이선스
+[MIT 라이선스](LICENSE) — 누구나 무료로 쓰고, 고치고, 다시 배포할 수 있습니다. 배포할 때 저작권 표시와 라이선스 문구만 함께 넣으면 됩니다.
+함께 들어 있는 Pretendard 글꼴은 SIL Open Font License 1.1을 따릅니다 (`app/static/fonts/OFL-Pretendard.txt`).
