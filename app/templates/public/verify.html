@@ -1,0 +1,23 @@
+{% extends "public/base.html" %}
+{% block title %}{{ s.title|pick(lang) }}{% endblock %}
+{% block body %}
+<div class="hero">
+  <h1>{{ s.title|pick(lang) }}</h1>
+  {% if s.languages|length > 1 %}
+  <div class="langsw">{% for l in s.languages %}<a href="{{ action }}?lang={{ l }}" class="{{ 'on' if l == lang }}">{{ LANGUAGES[l] }}</a>{% endfor %}</div>
+  {% endif %}
+</div>
+<form method="post" action="{{ action }}" class="body">
+  <input type="hidden" name="lang" value="{{ lang }}">
+  {% if error %}<div class="flash error">{{ error }}</div>{% endif %}
+  <div class="pq">
+    <div class="qt"><span>{{ t(lang, 'verify_title') }}</span></div>
+    <p class="muted small" style="margin:-6px 0 4px">{{ t(lang, 'verify_note') }}</p>
+    <label for="sno">{{ t(lang, 'student_no') }}</label>
+    <input type="text" id="sno" name="student_no" required autocomplete="off" inputmode="text" value="{{ request.form.get('student_no', '') }}">
+    <label for="snm">{{ t(lang, 'name') }}</label>
+    <input type="text" id="snm" name="name" autocomplete="name" value="{{ request.form.get('name', '') }}">
+  </div>
+  <button class="btn submit">{{ t(lang, 'verify_btn') }}</button>
+</form>
+{% endblock %}

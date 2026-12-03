@@ -1,4 +1,7 @@
 """학생 응답 화면."""
+import re
+import time
+from collections import defaultdict
 from datetime import datetime
 
 from flask import Blueprint, current_app, redirect, render_template, request, session, url_for
@@ -93,9 +96,42 @@ def by_code(code):
     if not s:
         return _message("ko", "notfound", 404)
     if s["mode"] != "public":
-        # 명단 설문은 개인 링크로만 응답할 수 있다
-        return _message(_lang(s), "notfound", 404)
+        # 명단 설문의 공통 링크·QR: 학번과 이름으로 명단에서 찾아 그 학생의 개인 링크로 보낸다
+        return _verify(s, code)
     return _handle(s, None, url_for("public.by_code", code=code))
+
+
+_verify_failed = defaultdict(list)  # 본인 확인 실패 기록 (IP별)
+VERIFY_LIMIT = 10  # 10분에 이 횟수까지
+
+
+def _norm(x: str) -> str:
+    return re.sub(r"[\s.\-·]", "", str(x or "")).casefold()
+
+
+def _verify(s, code):
+    lang = _lang(s)
+    from .licensing import status
+    if not _is_open(s) or status(current_app.config["DATA_DIR"])["mode"] == "expired":
+        return _message(lang, "closed")
+    error = ""
+    if request.method == "POST":
+        ip = request.remote_addr or "?"
+        now = time.time()
+        _verify_failed[ip] = [x for x in _verify_failed[ip] if now - x < 600]
+        if len(_verify_failed[ip]) >= VERIFY_LIMIT:
+            error = t(lang, "verify_locked")
+        else:
+            no = (request.form.get("student_no") or "").strip()
+            name = _norm(request.form.get("name"))
+            row = get_db().execute("SELECT * FROM recipients WHERE survey_id = ? AND student_no = ? AND token NOT LIKE 'purged-%'",
+                                   (s["id"], no)).fetchone() if no else None
+            if row and (not row["name"] or _norm(row["name"]) == name):
+                return redirect(url_for("public.by_token", token=row["token"], lang=lang))
+            _verify_failed[ip].append(now)
+            error = t(lang, "verify_fail")
+    return render_template("public/verify.html", s=s, lang=lang, t=t, LANGUAGES=LANGUAGES, error=error,
+                           action=url_for("public.by_code", code=code)), (400 if error else 200)
 
 
 @bp.route("/r/<token>", methods=["GET", "POST"])

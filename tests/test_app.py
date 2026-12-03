@@ -503,3 +503,46 @@ def test_translation_fallback_prefers_english():
     t = {"ko": "만족한다", "en": "Satisfied"}
     assert pick(t, "vi") == "Satisfied" and pick(t, "ko") == "만족한다" and pick({"ko": "만족"}, "vi") == "만족"
     assert pick({"en": "Only English"}, "ko") == "Only English"
+
+
+def test_roster_qr_verify(app, client):
+    """명단 설문의 공통 QR: 학번·이름으로 본인 확인 → 개인 설문 → 응답 여부 기록, 한 번만."""
+    setup_admin(client)
+    sid = make_survey(client, mode="roster", langs=("en",))
+    post(client, f"/admin/surveys/{sid}/questions", {"qtype": "scale", "text_ko": "만족", "text_en": "Satisfied", "required": "1", "scale_points": "5"})
+    roster = xlsx([["학번", "이름", "이메일"], ["2027001", "홍 길동", "a@x.kr"], ["2027002", "", ""]])
+    client.post(f"/admin/surveys/{sid}/recipients/upload", data={"file": (roster, "r.xlsx"), "csrf": csrf(client)},
+                content_type="multipart/form-data")
+    with app.app_context():
+        from app.surveys import load_survey, load_questions
+        code = load_survey(sid)["public_code"]
+        qid = load_questions(sid)[0]["id"]
+    assert "방법 3. QR 하나로" in client.get(f"/admin/surveys/{sid}/recipients").get_data(as_text=True)
+    assert "본인 확인" in client.get(f"/admin/surveys/{sid}/poster").get_data(as_text=True)
+    stu = app.test_client()
+    assert "마감" in stu.get(f"/s/{code}").get_data(as_text=True)  # 시작 전
+    post(client, f"/admin/surveys/{sid}/status", {"status": "open"})
+    assert "Student ID" in stu.get(f"/s/{code}?lang=en").get_data(as_text=True)
+    r = stu.post(f"/s/{code}", data={"lang": "ko", "student_no": "2027001", "name": "김철수"})
+    assert r.status_code == 400 and "찾을 수 없습니다" in r.get_data(as_text=True)
+    r = stu.post(f"/s/{code}", data={"lang": "en", "student_no": " 2027001 ", "name": "홍길동"})  # 띄어쓰기 무시
+    assert r.status_code == 302 and "/r/" in r.headers["Location"] and "lang=en" in r.headers["Location"]
+    token = re.search(r"/r/([^?]+)", r.headers["Location"]).group(1)
+    assert "Satisfied" in stu.get(r.headers["Location"]).get_data(as_text=True)
+    assert stu.post(f"/r/{token}", data={"lang": "en", "consent": "1", f"q{qid}": "5"}).status_code == 200
+    with app.app_context():
+        from app.db import get_db
+        assert get_db().execute("SELECT responded_at FROM recipients WHERE student_no='2027001'").fetchone()[0]
+    # 같은 학생이 다시 QR로 들어와도 한 번만
+    r = stu.post(f"/s/{code}", data={"lang": "en", "student_no": "2027001", "name": "홍길동"}, follow_redirects=True)
+    assert "already" in r.get_data(as_text=True)
+    # 이름 없는 명단은 학번만으로
+    assert stu.post(f"/s/{code}", data={"lang": "ko", "student_no": "2027002", "name": ""}).status_code == 302
+    # 실패를 많이 하면 잠긴다
+    from app import public
+    public._verify_failed.clear()
+    for _ in range(public.VERIFY_LIMIT):
+        stu.post(f"/s/{code}", data={"lang": "ko", "student_no": "x", "name": "y"})
+    r = stu.post(f"/s/{code}", data={"lang": "ko", "student_no": "2027002", "name": ""})
+    assert "잠시 뒤에" in r.get_data(as_text=True)
+    public._verify_failed.clear()

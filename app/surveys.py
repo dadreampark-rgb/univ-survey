@@ -100,7 +100,7 @@ def next_action(s) -> dict:
     if s["status"] == "open":
         if roster and not s["n_recipients"]:
             return {"label": "명단 올리기", "endpoint": "admin.recipients", "hint": "명단이 비어 있습니다"}
-        if roster and s["n_uninvited"]:
+        if roster and s["n_uninvited"] and not s["n_responses"]:
             return {"label": "안내 보내기", "endpoint": "admin.recipients", "hint": "안내하지 않은 학생이 있습니다"}
         if not roster:
             return {"label": "링크·QR 보기", "endpoint": "admin.recipients", "hint": "링크를 게시하세요"}

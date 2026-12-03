@@ -76,7 +76,7 @@
     {% if not rows %}<p class="state">명단을 먼저 올리세요.</p>
     {% else %}
     <p class="state">{% if uninvited %}아직 안내하지 않은 학생 <b>{{ uninvited }}명</b>{% else %}이메일이 있는 학생에게는 모두 안내했습니다{% endif %}.</p>
-    <div class="grid g2" style="align-items:start">
+    <div class="grid g3" style="align-items:start">
       <div>
         <b>방법 1. 학교 메일로 보내기</b>
         {% if not smtp %}<div class="notice warn" style="font-size:13px">메일 서버가 설정되지 않아 메일이 발송되지 않고 data/outbox 폴더에 파일로만 저장됩니다. <a href="{{ url_for('admin.settings') }}">[설정]</a>에서 학교 메일 서버를 넣으세요.</div>{% endif %}
@@ -95,7 +95,21 @@
         <p class="small muted" style="margin:6px 0 8px">학생마다 다른 개인 링크를 엑셀로 받아 LMS 쪽지나 문자 발송에 붙여 쓰세요. 개인 링크는 본인만 쓰도록 안내해 주세요.</p>
         <a class="btn ghost sm" href="{{ url_for('admin.links_export', sid=s.id) }}">학생별 개인 링크 (엑셀)</a>
       </div>
+      <div>
+        <b>방법 3. QR 하나로 — 학번·이름 확인</b>
+        <p class="small muted" style="margin:6px 0 8px">모든 학생에게 같은 QR·링크를 나눠 줍니다. 학생이 학번과 이름을 넣으면 명단에서 찾아 본인 설문을 엽니다. 응답 여부가 기록되고 한 사람 한 번만 응답합니다.</p>
+        <div class="row" style="gap:10px;align-items:flex-start;flex-wrap:nowrap">
+          <img src="{{ url_for('admin.qr', sid=s.id) }}" alt="설문 QR 코드" style="width:96px;height:96px;border:1px solid var(--line2);border-radius:var(--r);flex:none">
+          <div class="row" style="gap:6px">
+            <a class="btn ghost sm" target="_blank" href="{{ url_for('admin.poster', sid=s.id) }}">QR 안내문 인쇄 (A4)</a>
+            <a class="btn ghost sm" href="{{ url_for('admin.qr', sid=s.id) }}" download>QR 이미지</a>
+            <button type="button" class="btn ghost sm" onclick="copyText('qrlink', this)">링크 복사</button>
+          </div>
+        </div>
+        <input type="text" readonly id="qrlink" value="{{ base_url.rstrip('/') }}/s/{{ s.public_code }}" onclick="this.select()" style="margin-top:8px;font-size:12.5px">
+      </div>
     </div>
+    <div class="hint" style="margin-top:10px">세 방법을 함께 써도 됩니다. 어느 길로 들어와도 학생 한 명당 응답은 한 번만 받습니다. 방법 3은 학번과 이름을 아는 사람이 대신 응답할 수 있으니, 시험·평가처럼 엄격한 확인이 필요하면 방법 1·2를 쓰세요.</div>
     {% endif %}
   </div>
 
@@ -160,6 +174,6 @@
 <script>
 function copyText(id, btn){ var el=document.getElementById(id); el.select();
   (navigator.clipboard ? navigator.clipboard.writeText(el.value) : Promise.reject()).catch(function(){document.execCommand('copy')});
-  btn.textContent='복사됨'; setTimeout(function(){btn.textContent='복사'},1500); }
+  var o=btn.textContent; btn.textContent='복사됨'; setTimeout(function(){btn.textContent=o},1500); }
 </script>
 {% endblock %}

@@ -17,11 +17,12 @@
   {% for l in s.languages if l != 'ko' and s.title.get(l) %}<p class="alt" dir="auto">{{ s.title[l] }}</p>{% endfor %}
   {% if s.description.get('ko') %}<p class="muted" style="white-space:pre-line;margin-top:14px">{{ s.description.ko }}</p>{% endif %}
   <img src="{{ url_for('admin.qr', sid=s.id) }}" alt="QR 코드">
-  <div class="muted small">휴대폰 카메라로 QR 코드를 비추면 설문이 열립니다{% if s.languages|length > 1 %} · Scan the QR code to answer{% endif %}</div>
+  <div class="muted small">휴대폰 카메라로 QR 코드를 비추면 설문이 열립니다{% if s.mode != 'public' %}. 학번과 이름을 넣으면 시작합니다{% endif %}{% if s.languages|length > 1 %} · Scan the QR code to answer{% endif %}</div>
   <div class="url" style="margin-top:6px">{{ url }}</div>
   <div class="meta">
     <div><b>{{ n_questions }}문항</b><span class="muted small">약 {{ [1, (n_questions / 3)|round(0, 'ceil')|int]|max }}분</span></div>
-    <div><b>익명</b><span class="muted small">개인 정보 없음</span></div>
+    {% if s.mode == 'public' %}<div><b>익명</b><span class="muted small">개인 정보 없음</span></div>
+    {% else %}<div><b>본인 확인</b><span class="muted small">학번·이름 입력</span></div>{% endif %}
     {% if s.closes_at %}<div><b>{{ s.closes_at[5:10]|replace('-', '.') }}</b><span class="muted small">{{ s.closes_at[11:16] }} 마감</span></div>{% endif %}
     {% if s.languages|length > 1 %}<div><b>{{ s.languages|length }}개 언어</b><span class="muted small">{% for l in s.languages %}{{ LANGUAGES[l] }}{{ ' · ' if not loop.last }}{% endfor %}</span></div>{% endif %}
   </div>
