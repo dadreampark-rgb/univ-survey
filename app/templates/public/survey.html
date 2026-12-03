@@ -1,6 +1,10 @@
 {% extends "public/base.html" %}
 {% block title %}{{ s.title|pick(lang) }}{% endblock %}
 {% block body %}
+{% if preview is defined and preview %}
+<div class="previewbar"><span><b>미리보기</b> — 학생에게 보이는 화면입니다. 여기서는 제출되지 않습니다.</span>
+  <a href="{{ url_for('admin.survey_edit', sid=s.id) }}">문항 고치러 가기</a></div>
+{% endif %}
 <div class="hero">
   <h1>{{ s.title|pick(lang) }}</h1>
   {% set d = s.description|pick(lang) %}{% if d %}<p style="white-space:pre-line">{{ d }}</p>{% endif %}
@@ -8,7 +12,11 @@
   <div class="langsw">{% for l in s.languages %}<a href="{{ action }}?lang={{ l }}" class="{{ 'on' if l == lang }}">{{ LANGUAGES[l] }}</a>{% endfor %}</div>
   {% endif %}
 </div>
-<form method="post" action="{{ action }}" class="body">
+{% set nreq = questions|selectattr('required')|list|length %}
+{% if questions|length > 3 %}
+<div class="progress" aria-hidden="true"><div class="bar"><i id="pgbar" style="width:0%"></i></div><span id="pgtxt">0 / {{ questions|length }}</span></div>
+{% endif %}
+<form method="post" action="{{ action }}" class="body" id="sf"{% if preview is defined and preview %} onsubmit="alertPreview(event)"{% endif %}>
   <input type="hidden" name="lang" value="{{ lang }}">
   {% for e in errors %}<div class="flash error">{{ e }}</div>{% endfor %}
 
@@ -16,7 +24,7 @@
 
   {% for q in questions %}
   {% set key = 'q' ~ q.id %}{% set cur = values.get(key, []) %}
-  <div class="pq {{ 'miss' if missing is defined and q.id in missing }}">
+  <div class="pq {{ 'miss' if missing is defined and q.id in missing }}" data-q="{{ key }}">
     <div class="qt"><span class="qn">{{ loop.index }}</span><span>{{ q.text|pick(lang) }}{% if q.required %}<span class="req">{{ t(lang, 'required') }}</span>{% endif %}</span></div>
     {% if q.qtype == 'single' %}
       {% for o in q.options %}<label class="opt"><input type="radio" name="{{ key }}" value="{{ loop.index0 }}" {{ 'checked' if (loop.index0|string) in cur }}> {{ o|pick(lang) }}</label>{% endfor %}
@@ -42,4 +50,19 @@
   {% endif %}
   <button class="btn submit">{{ t(lang, 'submit') }}</button>
 </form>
+<script>
+(function(){
+  var form=document.getElementById('sf'), bar=document.getElementById('pgbar'), txt=document.getElementById('pgtxt');
+  var qs=form.querySelectorAll('.pq[data-q]');
+  function upd(){ if(!bar) return; var n=0;
+    qs.forEach(function(q){ var ok=false;
+      q.querySelectorAll('input,textarea').forEach(function(el){
+        if((el.type==='radio'||el.type==='checkbox')?el.checked:(el.value||'').trim()) ok=true; });
+      if(ok) n++; });
+    bar.style.width=Math.round(100*n/qs.length)+'%'; txt.textContent=n+' / '+qs.length; }
+  form.addEventListener('input',upd); form.addEventListener('change',upd); upd();
+  var first=document.querySelector('.pq.miss'); if(first) first.scrollIntoView({block:'center'});
+})();
+function alertPreview(e){ e.preventDefault(); var b=e.target.querySelector('.submit'); b.textContent='미리보기에서는 제출되지 않습니다'; b.disabled=true; }
+</script>
 {% endblock %}

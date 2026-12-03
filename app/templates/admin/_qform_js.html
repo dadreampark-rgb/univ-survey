@@ -1,0 +1,15 @@
+<script>
+(function(){
+  function sync(form){
+    var c=form.querySelector('input[name=qtype]:checked'); if(!c) return;
+    var t=c.value, choice=(t==='single'||t==='multi');
+    form.querySelectorAll('.opt-box').forEach(function(b){ b.style.display=choice?'':'none'; });
+    form.querySelectorAll('.pts-box').forEach(function(b){ b.style.display=t==='scale'?'':'none'; });
+    form.querySelectorAll('.typehint').forEach(function(p){ p.hidden = p.dataset.for!==t; });
+  }
+  document.querySelectorAll('form.qf').forEach(function(form){
+    form.querySelectorAll('input[name=qtype]').forEach(function(r){ r.addEventListener('change',function(){sync(form)}); });
+    sync(form);
+  });
+})();
+</script>

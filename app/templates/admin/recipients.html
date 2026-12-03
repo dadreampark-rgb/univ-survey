@@ -1,53 +1,123 @@
 {% extends "admin/base.html" %}
-{% block title %}대상·발송{% endblock %}
+{% block title %}보내기 · {{ s.title.ko }}{% endblock %}
 {% block body %}
 {% set step = 2 %}{% include "admin/_steps.html" %}
-{% if s.status != 'open' %}<div class="notice warn">설문이 '{{ {'draft':'준비 중','closed':'마감'}[s.status] }}' 상태입니다. 학생이 응답하려면 위의 [설문 시작]을 눌러 주세요.</div>{% endif %}
+
+{% macro start_card() %}
+<div class="card {{ 'done' if s.status == 'open' }}">
+  <h2>설문 시작</h2>
+  {% if s.status == 'open' %}
+    <p class="state"><b>진행 중</b>입니다. 학생이 지금 응답할 수 있습니다.{% if s.closes_at %} 마감은 {{ s.closes_at[:16] }}입니다.{% endif %}</p>
+  {% elif s.status == 'closed' %}
+    <p class="state"><b>마감</b>되었습니다. 다시 받으려면 위쪽 [다시 열기]를 누르세요.</p>
+  {% else %}
+    <p class="state">아직 <b>준비 중</b>이라 학생에게 보이지 않습니다. 문항 {{ n_questions }}개를 확인했으면 시작하세요.</p>
+    <form method="post" action="{{ url_for('admin.survey_status', sid=s.id) }}">
+      <input type="hidden" name="csrf" value="{{ csrf_token }}">
+      <button class="btn teal" name="status" value="open" {{ 'disabled' if not n_questions }}>설문 시작</button>
+      <a class="btn ghost" href="{{ url_for('admin.survey_preview', sid=s.id) }}" target="_blank">먼저 미리보기</a>
+    </form>
+  {% endif %}
+</div>
+{% endmacro %}
 
 {% if s.mode == 'public' %}
-<div class="grid g2">
-  <div class="card">
-    <h2>공개 링크</h2>
-    <p class="muted small">누구나 이 링크나 QR로 응답할 수 있습니다 (완전 익명). LMS 공지, 단체 대화방, 강의실 화면에 게시하세요.</p>
-    <input type="text" readonly value="{{ base_url.rstrip('/') }}/s/{{ s.public_code }}" onclick="this.select()">
-    <p class="row" style="margin-top:10px"><a class="btn ghost sm" target="_blank" href="{{ base_url.rstrip('/') }}/s/{{ s.public_code }}">응답 화면 열기</a>
-      <a class="btn ghost sm" href="{{ url_for('admin.qr', sid=s.id) }}" download>QR 이미지 내려받기</a></p>
+<div class="flow">
+  {{ start_card() }}
+  <div class="card {{ 'done' if s.status == 'open' }}">
+    <h2>링크·QR 게시하기</h2>
+    <p class="state">명단 없이 누구나 응답합니다 (완전 익명, 같은 브라우저에서는 한 번만). LMS 공지, 단체 대화방, 행사장 화면에 올리세요.</p>
+    <div class="grid" style="grid-template-columns:1fr 200px;align-items:start">
+      <div>
+        <label style="margin-top:0">설문 주소</label>
+        <div class="copyrow"><input type="text" readonly id="pub" value="{{ base_url.rstrip('/') }}/s/{{ s.public_code }}" onclick="this.select()">
+          <button type="button" class="btn ghost" onclick="copyText('pub', this)">복사</button></div>
+        <p class="row" style="margin-top:12px">
+          <a class="btn ghost sm" target="_blank" href="{{ url_for('admin.poster', sid=s.id) }}">QR 안내문 인쇄 (A4)</a>
+          <a class="btn ghost sm" href="{{ url_for('admin.qr', sid=s.id) }}" download>QR 이미지만 내려받기</a>
+          <a class="btn ghost sm" target="_blank" href="{{ base_url.rstrip('/') }}/s/{{ s.public_code }}">실제 응답 화면 열기</a></p>
+        {% if 'localhost' in base_url or '127.0.0.1' in base_url %}<div class="notice warn">접속 주소가 <b>{{ base_url }}</b>로 되어 있어 다른 컴퓨터·휴대폰에서는 열리지 않습니다. [설정]에서 학교 서버 주소로 바꾸세요.</div>{% endif %}
+      </div>
+      <img src="{{ url_for('admin.qr', sid=s.id) }}" alt="설문 QR 코드" style="width:200px;height:200px;border:1px solid var(--line2);border-radius:var(--r)">
+    </div>
   </div>
-  <div class="card" style="text-align:center"><img src="{{ url_for('admin.qr', sid=s.id) }}" alt="QR" style="width:220px;height:220px"></div>
+  <div class="card">
+    <h2>응답 확인</h2>
+    <p class="state">지금까지 <b>{{ survey_progress(s.id).nresp }}건</b> 응답했습니다.</p>
+    <a class="btn sm" href="{{ url_for('admin.results', sid=s.id) }}">결과 보기</a>
+  </div>
 </div>
 {% else %}
 
 <div class="stats">
-  <div class="kpi"><div class="v">{{ rates.total }}<small>명</small></div><div class="l">대상 학생</div></div>
+  <div class="kpi"><div class="v">{{ rates.total }}<small>명</small></div><div class="l">명단</div></div>
   <div class="kpi"><div class="v">{{ rates.done }}<small>명</small></div><div class="l">응답 완료</div></div>
   <div class="kpi"><div class="v">{{ rates.rate if rates.rate is not none else 0 }}<small>%</small></div><div class="l">응답률</div></div>
-  <div class="kpi"><div class="v">{{ queue.get('pending', 0) }}<small>건</small></div><div class="l">발송 대기 (보냄 {{ queue.get('sent', 0) }} · 실패 {{ queue.get('failed', 0) }})</div></div>
+  <div class="kpi"><div class="v">{{ queue.get('pending', 0) }}<small>건</small></div><div class="l">보내는 중 (보냄 {{ queue.get('sent', 0) }} · 실패 {{ queue.get('failed', 0) }})</div></div>
 </div>
 
-<div class="grid g2">
-  <div class="card">
-    <h2><i class="sn">1</i>학생 명단 올리기</h2>
-    <p class="small muted">엑셀 첫 줄에 학번·이름·학과·학년·국적·이메일 제목을 두고 한 줄에 한 명씩 적습니다. 같은 학번은 한 번만 들어갑니다.</p>
-    <a class="btn ghost sm" href="{{ url_for('admin.roster_template') }}">명단 양식 내려받기</a>
-    <form method="post" enctype="multipart/form-data" action="{{ url_for('admin.recipients_upload', sid=s.id) }}" style="margin-top:12px">
+<div class="flow">
+  <div class="card {{ 'done' if rows }}">
+    <h2>학생 명단 올리기</h2>
+    <p class="state">{% if rows %}지금 <b>{{ rows|length }}명</b>이 들어 있습니다.{% if no_email %} 이메일이 없는 학생 <b>{{ no_email }}명</b>은 메일 대신 개인 링크로 안내하세요.{% endif %} 더 올리면 새 학번만 추가됩니다.{% else %}엑셀 양식에 학번·이름·이메일(필수)과 학과·학년·국적(선택)을 적어 올리세요.{% endif %}</p>
+    <form method="post" enctype="multipart/form-data" action="{{ url_for('admin.recipients_upload', sid=s.id) }}" class="row">
       <input type="hidden" name="csrf" value="{{ csrf_token }}">
-      <input type="file" name="file" accept=".xlsx" required>
-      <p><button class="btn">명단 올리기</button></p>
+      <input type="file" name="file" accept=".xlsx" required style="max-width:300px">
+      <button class="btn">명단 올리기</button>
+      <a class="btn ghost sm" href="{{ url_for('admin.roster_template') }}">명단 양식 내려받기</a>
     </form>
+    <div class="hint">학과·학년·국적을 넣으면 결과에서 집단별 응답률과 만족도를 비교할 수 있습니다.</div>
   </div>
+
+  {{ start_card() }}
+
+  <div class="card {{ 'done' if rows and not uninvited and queue.get('sent', 0) }}">
+    <h2>안내 보내기</h2>
+    {% if not rows %}<p class="state">명단을 먼저 올리세요.</p>
+    {% else %}
+    <p class="state">{% if uninvited %}아직 안내하지 않은 학생 <b>{{ uninvited }}명</b>{% else %}이메일이 있는 학생에게는 모두 안내했습니다{% endif %}.</p>
+    <div class="grid g2" style="align-items:start">
+      <div>
+        <b>방법 1. 학교 메일로 보내기</b>
+        {% if not smtp %}<div class="notice warn" style="font-size:13px">메일 서버가 설정되지 않아 메일이 발송되지 않고 data/outbox 폴더에 파일로만 저장됩니다. <a href="{{ url_for('admin.settings') }}">[설정]</a>에서 학교 메일 서버를 넣으세요.</div>{% endif %}
+        <form method="post" action="{{ url_for('admin.send', sid=s.id) }}" style="margin-top:8px">
+          <input type="hidden" name="csrf" value="{{ csrf_token }}">
+          <button class="btn teal" name="kind" value="invite" {{ 'disabled' if s.status != 'open' or not uninvited }}>{{ (uninvited ~ '명에게 안내 메일 보내기') if uninvited else '모두 안내했습니다' }}</button>
+        </form>
+        {% if s.status != 'open' %}<div class="hint">설문을 시작한 뒤 보낼 수 있습니다.</div>{% endif %}
+        <details style="margin-top:10px"><summary class="small">보낼 메일 미리보기</summary>
+          <div class="mailprev"><b>제목:</b> {{ sample['Subject'] }}
+
+{{ sample.get_content() }}</div></details>
+      </div>
+      <div>
+        <b>방법 2. 메일 없이 — LMS 쪽지·문자</b>
+        <p class="small muted" style="margin:6px 0 8px">학생마다 다른 개인 링크를 엑셀로 받아 LMS 쪽지나 문자 발송에 붙여 쓰세요. 개인 링크는 본인만 쓰도록 안내해 주세요.</p>
+        <a class="btn ghost sm" href="{{ url_for('admin.links_export', sid=s.id) }}">학생별 개인 링크 (엑셀)</a>
+      </div>
+    </div>
+    {% endif %}
+  </div>
+
   <div class="card">
-    <h2><i class="sn">2</i>안내 메일 보내기</h2>
-    {% if not smtp %}<div class="notice warn">메일 서버가 설정되지 않아 메일은 data/outbox 폴더에 파일로만 저장됩니다. [설정]에서 학교 메일 서버를 입력하세요.</div>{% endif %}
+    <h2>응답 독려하기</h2>
+    <p class="state">{% if pending_remind %}안내를 받고도 아직 응답하지 않은 학생이 <b>{{ pending_remind }}명</b> 있습니다.{% else %}다시 안내할 학생이 없습니다.{% endif %} 응답한 학생에게는 다시 보내지 않습니다.</p>
     <form method="post" action="{{ url_for('admin.send', sid=s.id) }}" class="row">
       <input type="hidden" name="csrf" value="{{ csrf_token }}">
-      <button class="btn teal" name="kind" value="invite" {{ 'disabled' if s.status != 'open' }}>아직 안내하지 않은 학생에게 발송</button>
-      <button class="btn ghost" name="kind" value="remind" {{ 'disabled' if s.status != 'open' }} onclick="return confirm('안내를 받았지만 응답하지 않은 학생에게 다시 보낼까요?')">미응답자에게만 재발송</button>
+      <button class="btn ghost" name="kind" value="remind" {{ 'disabled' if s.status != 'open' or not pending_remind }} onclick="return confirm('응답하지 않은 {{ pending_remind }}명에게 다시 보낼까요?')">미응답 {{ pending_remind }}명에게 다시 보내기</button>
+      <a class="btn ghost sm" href="{{ url_for('admin.recipients_export', sid=s.id) }}">응답 현황 (엑셀)</a>
     </form>
-    <p class="small muted">분당·하루 발송 한도([설정])에 맞춰 차례로 보냅니다. 응답한 학생에게는 다시 보내지 않습니다.</p>
-    <h3 style="margin-top:16px">다른 경로로 보내기</h3>
-    <p class="row"><a class="btn ghost sm" href="{{ url_for('admin.links_export', sid=s.id) }}">학생별 개인 링크 목록 (엑셀)</a>
-      <a class="btn ghost sm" href="{{ url_for('admin.recipients_export', sid=s.id) }}">응답 현황 (엑셀)</a></p>
-    <p class="small muted">LMS 쪽지·문자로 보낼 때 개인 링크 목록을 쓰세요. 개인 링크는 본인만 쓰도록 안내해 주세요.</p>
+    <div class="hint">분당·하루 발송 한도([설정])에 맞춰 차례로 보냅니다.</div>
+    {% if rates.groups %}
+    <div class="grid g3" style="margin-top:16px">
+    {% for label, items in rates.groups.items() %}
+      <div><h3>{{ label }}별 응답률</h3>
+        {% for it in items[:12] %}
+          <div class="statrow" style="grid-template-columns:minmax(60px,34%) 1fr 104px"><span>{{ it.key }}</span><div class="bar"><i style="width:{{ it.rate }}%"></i></div><span class="n">{{ it.rate }}% ({{ it.d }}/{{ it.n }})</span></div>
+        {% endfor %}</div>
+    {% endfor %}
+    </div>
+    {% endif %}
   </div>
 </div>
 
@@ -56,31 +126,40 @@
   <table><tr><th>이메일</th><th>사유</th></tr>{% for f in failed %}<tr><td>{{ f.email }}</td><td class="small">{{ f.error }}</td></tr>{% endfor %}</table></div>
 {% endif %}
 
-{% if rates.groups %}
-<div class="card"><h2>집단별 응답률</h2>
-  <div class="grid g3">
-  {% for label, items in rates.groups.items() %}
-    <div><h3>{{ label }}</h3>
-      {% for it in items[:12] %}
-        <div class="statrow"><span>{{ it.key }}</span><div class="bar"><i style="width:{{ it.rate }}%"></i></div><span class="n">{{ it.rate }}% ({{ it.d }}/{{ it.n }})</span></div>
-      {% endfor %}</div>
-  {% endfor %}
-  </div></div>
-{% endif %}
-
-<div class="card">
-  <div class="between"><h2 style="margin:0">명단 ({{ rows|length }}명)</h2>
-    <form method="post" action="{{ url_for('admin.recipients_clear', sid=s.id) }}" onsubmit="return confirm('응답하지 않은 학생을 명단에서 모두 지울까요?')"><input type="hidden" name="csrf" value="{{ csrf_token }}"><button class="btn ghost sm">미응답자 명단 비우기</button></form></div>
+<details class="card" {{ 'open' if rows|length <= 30 and rows }}>
+  <summary>명단 보기 ({{ rows|length }}명)</summary>
+  {% if rows %}
+  <div class="row" style="margin-top:12px">
+    <input type="text" id="rfind" placeholder="학번·이름·학과 검색" style="max-width:260px">
+    <label class="check" style="margin:0"><input type="checkbox" id="ronly"> 미응답만</label>
+    <span style="flex:1"></span>
+    <form method="post" action="{{ url_for('admin.recipients_clear', sid=s.id) }}" onsubmit="return confirm('응답하지 않은 학생을 명단에서 모두 지울까요?')"><input type="hidden" name="csrf" value="{{ csrf_token }}"><button class="btn ghost sm">미응답자 명단 비우기</button></form>
+  </div>
+  {% endif %}
   <div style="max-height:480px;overflow:auto;margin-top:12px">
-  <table>
+  <table id="rtab">
     <tr><th>학번</th><th>이름</th><th>학과</th><th>학년</th><th>국적</th><th>이메일</th><th>안내</th><th>응답</th></tr>
     {% for r in rows %}
-    <tr><td>{{ r.student_no }}</td><td>{{ r.name }}</td><td>{{ r.dept }}</td><td>{{ r.grade }}</td><td>{{ r.nationality }}</td>
-      <td class="small">{{ r.email }}</td>
-      <td class="small">{{ (r.invited_at or '')[5:16] }}{% if r.reminded_count %} (+{{ r.reminded_count }}){% endif %}</td>
+    <tr data-done="{{ 1 if r.responded_at else 0 }}"><td>{{ r.student_no }}</td><td>{{ r.name }}</td><td>{{ r.dept }}</td><td>{{ r.grade }}</td><td>{{ r.nationality }}</td>
+      <td class="small">{{ r.email or '—' }}</td>
+      <td class="small">{{ (r.invited_at or '')[5:16] or '—' }}{% if r.reminded_count %} (+{{ r.reminded_count }}){% endif %}</td>
       <td>{% if r.responded_at %}<span class="badge open">완료</span>{% else %}<span class="badge draft">미응답</span>{% endif %}</td></tr>
     {% else %}<tr><td colspan="8" class="muted" style="text-align:center;padding:30px">명단을 올려 주세요.</td></tr>{% endfor %}
   </table></div>
-</div>
+</details>
+<script>
+(function(){
+  var f=document.getElementById('rfind'), o=document.getElementById('ronly'); if(!f) return;
+  function apply(){ var q=f.value.trim().toLowerCase();
+    document.querySelectorAll('#rtab tr[data-done]').forEach(function(tr){
+      tr.style.display=((!q||tr.textContent.toLowerCase().indexOf(q)>=0)&&(!o.checked||tr.dataset.done==='0'))?'':'none'; }); }
+  f.oninput=apply; o.onchange=apply;
+})();
+</script>
 {% endif %}
+<script>
+function copyText(id, btn){ var el=document.getElementById(id); el.select();
+  (navigator.clipboard ? navigator.clipboard.writeText(el.value) : Promise.reject()).catch(function(){document.execCommand('copy')});
+  btn.textContent='복사됨'; setTimeout(function(){btn.textContent='복사'},1500); }
+</script>
 {% endblock %}

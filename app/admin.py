@@ -18,6 +18,19 @@ _failed = defaultdict(list)  # 로그인 실패 기록 (IP별)
 MIN_GROUP = 5  # 익명 설문에서 집단별 결과를 보여 주는 최소 응답 수
 
 
+@bp.context_processor
+def _survey_ctx():
+    def survey_progress(sid):
+        db = get_db()
+        nrec, invited = db.execute("SELECT COUNT(*), SUM(invited_at IS NOT NULL) FROM recipients WHERE survey_id = ?",
+                                   (sid,)).fetchone()
+        s = db.execute("SELECT status, mode FROM surveys WHERE id = ?", (sid,)).fetchone()
+        return {"nq": db.execute("SELECT COUNT(*) FROM questions WHERE survey_id = ?", (sid,)).fetchone()[0],
+                "nrec": nrec, "nresp": _n_responses(sid),
+                "sent": bool(s and s["status"] != "draft" and (s["mode"] == "public" or invited))}
+    return {"survey_progress": survey_progress, "MODES_SHORT": {k: v.split(" (")[0] for k, v in S.MODES.items()}}
+
+
 def login_required(view):
     @functools.wraps(view)
     def wrapped(*a, **kw):
@@ -108,16 +121,26 @@ def dashboard():
 @bp.route("/surveys/new", methods=["GET", "POST"])
 @login_required
 def survey_new():
+    from .presets import PRESETS
     if request.method == "POST":
-        title = request.form.get("title", "").strip()
+        preset = PRESETS.get(request.form.get("preset", "blank"), PRESETS["blank"])
+        title = request.form.get("title", "").strip() or preset["title"]
+        mode = request.form.get("mode", preset["mode"])
+        if mode not in S.MODES:
+            mode = "roster"
         if not title:
             flash("설문 제목을 입력해 주세요.", "error")
         else:
-            sid = S.create_survey(title, request.form.get("mode", "roster"),
-                                  request.form.getlist("languages"), request.form.get("owner_dept", ""))
-            audit(_user(), "설문 생성", title)
+            langs = request.form.getlist("languages")
+            sid = S.create_survey(title, mode, langs, request.form.get("owner_dept", "").strip())
+            for q in preset["questions"]:
+                S.add_question(sid, q["qtype"], dict(q["text"]), [dict(o) for o in q["options"]],
+                               q["required"], q["scale_points"])
+            audit(_user(), "설문 생성", f"{title} ({preset['name']})")
+            flash(f"'{preset['name']}' 서식으로 설문을 만들었습니다. 문항을 확인하고 고쳐 쓰세요."
+                  if preset["questions"] else "설문을 만들었습니다. 문항을 추가하세요.", "ok")
             return redirect(url_for("admin.survey_edit", sid=sid))
-    return render_template("admin/survey_new.html", MODES=S.MODES)
+    return render_template("admin/survey_new.html", MODES=S.MODES, PRESETS=PRESETS)
 
 
 @bp.route("/surveys/<int:sid>", methods=["GET", "POST"])
@@ -136,9 +159,17 @@ def survey_edit(sid):
                                  request.form.get("retention_days", 365), request.form.get("owner_dept", ""))
             flash("저장했습니다.", "ok")
         return redirect(url_for("admin.survey_edit", sid=sid))
-    return render_template("admin/survey_edit.html", s=s, questions=S.load_questions(sid),
-                           QTYPES=S.QTYPES, MODES=S.MODES, STATUS=S.STATUS,
-                           has_responses=_n_responses(sid) > 0)
+    from .presets import BANK
+    qs = S.load_questions(sid)
+    n_rec = _n_recipients(sid)
+    return render_template("admin/survey_edit.html", s=s, questions=qs, QTYPES=S.QTYPES, MODES=S.MODES,
+                           STATUS=S.STATUS, has_responses=_n_responses(sid) > 0, BANK=BANK,
+                           checks=S.checklist(s, qs, n_rec, bool(get_setting("smtp_host"))),
+                           add_type=request.args.get("add", ""))
+
+
+def _n_recipients(sid):
+    return get_db().execute("SELECT COUNT(*) FROM recipients WHERE survey_id = ?", (sid,)).fetchone()[0]
 
 
 def _n_responses(sid):
@@ -172,6 +203,44 @@ def question_add(sid):
         S.add_question(sid, qtype, text, options, req, pts)
         flash("문항을 추가했습니다.", "ok")
     return redirect(url_for("admin.survey_edit", sid=sid) + "#questions")
+
+
+@bp.post("/surveys/<int:sid>/questions/bank")
+@login_required
+def question_bank(sid):
+    from .presets import BANK
+    s = _survey_or_404(sid)
+    item = BANK.get(request.form.get("key", ""))
+    if _n_responses(sid):
+        flash("이미 응답이 있는 설문에는 문항을 더할 수 없습니다.", "error")
+    elif item:
+        q = item[1]
+        text = {l: v for l, v in q["text"].items() if l in s["languages"]}
+        options = [{l: v for l, v in o.items() if l in s["languages"]} for o in q["options"]]
+        S.add_question(sid, q["qtype"], text, options, q["required"], q["scale_points"])
+        flash(f"'{item[0]}' 문항을 넣었습니다.", "ok")
+    return redirect(url_for("admin.survey_edit", sid=sid) + "#questions")
+
+
+@bp.get("/surveys/<int:sid>/preview")
+@login_required
+def survey_preview(sid):
+    """담당자용 미리보기: 학생 화면 그대로 보여 주되 제출은 되지 않는다."""
+    from .i18n import LANGUAGES as LANGS, t
+    s = _survey_or_404(sid)
+    lang = request.args.get("lang") if request.args.get("lang") in s["languages"] else s["languages"][0]
+    return render_template("public/survey.html", s=s, questions=S.load_questions(sid), lang=lang, t=t,
+                           action=url_for("admin.survey_preview", sid=sid), errors=[], values={},
+                           need_consent=s["mode"] in ("roster", "roster_anon"), LANGUAGES=LANGS, preview=True)
+
+
+@bp.get("/surveys/<int:sid>/poster")
+@login_required
+def poster(sid):
+    """공개 설문 안내문 (A4 한 장, QR 포함) — 게시판·강의실 화면용."""
+    s = _survey_or_404(sid)
+    return render_template("admin/poster.html", s=s, url=get_setting("base_url").rstrip("/") + "/s/" + s["public_code"],
+                           school=get_setting("school_name"), n_questions=len(S.load_questions(sid)))
 
 
 @bp.route("/surveys/<int:sid>/questions/<int:qid>", methods=["GET", "POST"])
@@ -297,9 +366,18 @@ def recipients(sid):
                       WHERE c.survey_id = ? GROUP BY q.status""", (sid,)).fetchall()
     failed = db.execute("""SELECT c.email, q.error FROM mail_queue q JOIN recipients c ON c.id = q.recipient_id
                            WHERE c.survey_id = ? AND q.status = 'failed' ORDER BY q.id DESC LIMIT 10""", (sid,)).fetchall()
-    return render_template("admin/recipients.html", s=s, rows=rows, queue={r["status"]: r["n"] for r in q},
+    from .mailer import _settings, build_message
+    raw = db.execute("SELECT * FROM surveys WHERE id = ?", (sid,)).fetchone()
+    sample = build_message(_settings(db), raw, {"name": "홍길동", "email": "student@example.ac.kr",
+                                                "token": "(학생마다-다른-링크)"}, "invite")
+    queue = {r["status"]: r["n"] for r in q}
+    uninvited = sum(1 for r in rows if not r["invited_at"] and not r["responded_at"] and r["email"])
+    pending_remind = sum(1 for r in rows if r["invited_at"] and not r["responded_at"] and r["email"])
+    return render_template("admin/recipients.html", s=s, rows=rows, queue=queue,
                            failed=failed, rates=S.response_rates(sid), smtp=bool(get_setting("smtp_host")),
-                           base_url=get_setting("base_url"))
+                           base_url=get_setting("base_url"), sample=sample, uninvited=uninvited,
+                           pending_remind=pending_remind, no_email=sum(1 for r in rows if not r["email"]),
+                           n_questions=len(S.load_questions(sid)))
 
 
 @bp.get("/roster-template.xlsx")
@@ -398,8 +476,12 @@ def results(sid):
     anon = s["mode"] in ("public", "roster_anon")
     st = S.question_stats(s, qs, seg_col, seg_val if seg_col else None)
     hidden = anon and seg_col and st["n"] < MIN_GROUP
-    seg_opts = {c: S.segment_values(sid, c) for c in ("dept", "grade", "nationality", "lang")}
+    seg_opts = {c: S.segment_values(sid, c) for c in S.SEGMENTS}
+    cmp_col = request.args.get("cmp") or next((c for c in ("dept", "nationality", "grade", "lang")
+                                               if len(seg_opts.get(c, [])) > 1), None)
+    compare = S.compare_groups(s, qs, cmp_col, MIN_GROUP if anon else 0) if cmp_col and not seg_col else {}
     return render_template("admin/results.html", s=s, st=st, rates=S.response_rates(sid), seg_col=seg_col,
+                           compare=compare, cmp_col=cmp_col, SEGMENTS=S.SEGMENTS,
                            seg_val=seg_val, seg_opts=seg_opts, hidden=hidden, MIN_GROUP=MIN_GROUP,
                            print_mode=request.args.get("print") == "1", school=get_setting("school_name"),
                            now=time.strftime("%Y-%m-%d %H:%M"))

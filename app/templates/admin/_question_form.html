@@ -1,36 +1,53 @@
-{% set cur = q if q is defined else none %}
-<div class="grid g2">
-  <div><label>문항 유형</label>
-    <select name="qtype" id="qtype" onchange="syncType()">
-      {% for k, v in QTYPES.items() %}<option value="{{ k }}" {{ 'selected' if cur and cur.qtype == k }}>{{ v }}</option>{% endfor %}
-    </select></div>
-  <div id="pts-box"><label>척도 점수</label>
-    <select name="scale_points">
-      <option value="5" {{ 'selected' if not cur or cur.scale_points == 5 }}>5점</option>
-      <option value="7" {{ 'selected' if cur and cur.scale_points == 7 }}>7점</option>
-    </select></div>
-</div>
-<label class="check"><input type="checkbox" name="required" value="1" {{ 'checked' if not cur or cur.required }}> 필수 응답</label>
-<div class="grid {{ 'g2' if s.languages|length > 1 }}">
-{% for l in s.languages %}
-  <div class="card tight" style="margin:6px 0;background:{{ '#fff' if l == 'ko' else 'var(--bg)' }}">
-    <b class="small">{{ LANGUAGES[l] }}{{ ' (기본)' if l == 'ko' }}</b>
-    <label>문항</label>
-    <textarea dir="auto" name="text_{{ l }}" style="min-height:56px" {{ 'required' if l == 'ko' }}>{{ cur.text.get(l, '') if cur else '' }}</textarea>
-    <div class="opt-box">
-      <label>선택지 (한 줄에 하나)</label>
-      <textarea dir="auto" name="options_{{ l }}" placeholder="{{ '매우 만족\n만족\n보통' if l == 'ko' else '' }}">{% if cur %}{% for o in cur.options %}{{ o.get(l, '') }}
-{% endfor %}{% endif %}</textarea>
-    </div>
+{# 문항 입력 칸. cur: 고칠 문항(없으면 새 문항), add_type: 새 문항의 기본 유형 #}
+{% set cur = q if q is defined and q else none %}
+{% set qt = cur.qtype if cur else (add_type if add_type in QTYPES else 'scale') %}
+{% set TYPE_LABEL = {'scale':'척도 (점수)','single':'하나 선택','multi':'여러 개 선택','short':'짧은 답','long':'긴 의견'} %}
+{% set TYPE_HINT = {'scale':'“만족한다”처럼 동의 정도를 점수로 받습니다. 평균·긍정 비율이 자동 계산됩니다.',
+                    'single':'보기 중 하나만 고릅니다.', 'multi':'해당하는 보기를 모두 고릅니다.',
+                    'short':'이름·학과처럼 한 줄로 답합니다.', 'long':'좋았던 점·바라는 점 같은 의견을 자유롭게 적습니다.'} %}
+<div class="qform-body">
+  <label style="margin-top:10px">문항 유형</label>
+  <div class="langs qtypes">
+    {% for k in ['scale','single','multi','short','long'] %}
+      <label><input type="radio" name="qtype" value="{{ k }}" {{ 'checked' if qt == k }}> {{ TYPE_LABEL[k] }}</label>
+    {% endfor %}
   </div>
-{% endfor %}
+  {% for k, h in TYPE_HINT.items() %}<p class="typehint" data-for="{{ k }}" {{ 'hidden' if k != qt }}>{{ h }}</p>{% endfor %}
+
+  <label>질문 (한국어)</label>
+  <textarea dir="auto" name="text_ko" style="min-height:52px" required placeholder="예: 전반적으로 이 프로그램에 만족한다">{{ cur.text.get('ko', '') if cur else '' }}</textarea>
+  <div class="opt-box">
+    <label>보기 (한 줄에 하나)</label>
+    <textarea name="options_ko" placeholder="매우 만족&#10;만족&#10;보통&#10;불만족">{% if cur %}{% for o in cur.options %}{{ o.get('ko', '') }}
+{% endfor %}{% endif %}</textarea>
+  </div>
+  <div class="row" style="margin-top:8px;gap:18px">
+    <label class="check" style="margin:0"><input type="checkbox" name="required" value="1" {{ 'checked' if not cur or cur.required }}> 꼭 답해야 하는 문항 (필수)</label>
+    <span class="pts-box row" style="gap:6px"><span class="small muted">점수 범위</span>
+      <select name="scale_points" style="width:auto;padding:5px 8px">
+        <option value="5" {{ 'selected' if not cur or cur.scale_points == 5 }}>1~5점</option>
+        <option value="7" {{ 'selected' if cur and cur.scale_points == 7 }}>1~7점</option>
+      </select></span>
+  </div>
+
+  {% set others = s.languages|reject('equalto', 'ko')|list %}
+  {% if others %}
+  {% set filled = others|select('in', (cur.text.keys()|list) if cur else [])|list %}
+  <details class="trans">
+    <summary>번역 넣기 — {% for l in others %}{{ LANGUAGES[l] }}{{ ', ' if not loop.last }}{% endfor %}
+      <span class="muted small">({{ filled|length }}/{{ others|length }} 입력됨)</span></summary>
+    {% for l in others %}
+    <div class="tl">
+      <b class="small">{{ LANGUAGES[l] }}</b>
+      <textarea dir="auto" name="text_{{ l }}" style="min-height:44px">{{ cur.text.get(l, '') if cur else '' }}</textarea>
+      <div class="opt-box">
+        <div class="hint">보기 — 한국어와 같은 순서로 한 줄에 하나</div>
+        <textarea dir="auto" name="options_{{ l }}" style="min-height:70px">{% if cur %}{% for o in cur.options %}{{ o.get(l, '') }}
+{% endfor %}{% endif %}</textarea>
+      </div>
+    </div>
+    {% endfor %}
+    <div class="hint" style="margin-top:8px">비워 둔 언어에는 영어(영어도 없으면 한국어)가 대신 보입니다.</div>
+  </details>
+  {% endif %}
 </div>
-{% if s.languages|length > 1 %}<div class="hint">번역을 비워 두면 그 언어 화면에는 한국어(또는 영어)가 대신 표시됩니다. 선택지는 언어마다 같은 순서로 적어 주세요.</div>{% endif %}
-<script>
-function syncType(){
-  var t=document.getElementById('qtype').value;
-  document.getElementById('pts-box').style.display = t==='scale' ? '' : 'none';
-  document.querySelectorAll('.opt-box').forEach(function(b){ b.style.display = (t==='single'||t==='multi') ? '' : 'none'; });
-}
-syncType();
-</script>

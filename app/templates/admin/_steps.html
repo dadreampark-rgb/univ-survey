@@ -1,18 +1,23 @@
+{% set pg = survey_progress(s.id) %}
 <div class="between pagehead">
-  <div>
+  <div style="min-width:0">
     <a href="{{ url_for('admin.dashboard') }}" class="back">설문 목록</a>
     <h1 style="margin:4px 0 0">{{ s.title.ko }}</h1>
     <div class="muted small"><span class="badge {{ s.status }}">{{ {'draft':'준비 중','open':'진행 중','closed':'마감'}[s.status] }}</span>
-      {{ s.owner_dept }} · {% for l in s.languages %}{{ LANGUAGES[l] }}{{ ', ' if not loop.last }}{% endfor %}</div>
+      &nbsp;{{ s.owner_dept or '부서 미지정' }} · {{ MODES_SHORT[s.mode] }} · {% for l in s.languages %}{{ LANGUAGES[l] }}{{ ', ' if not loop.last }}{% endfor %}{% if s.closes_at %} · 마감 {{ s.closes_at[:16] }}{% endif %}</div>
   </div>
-  <form method="post" action="{{ url_for('admin.survey_status', sid=s.id) }}" class="row">
-    <input type="hidden" name="csrf" value="{{ csrf_token }}">
-    {% if s.status != 'open' %}<button class="btn teal" name="status" value="open">설문 시작</button>{% endif %}
-    {% if s.status == 'open' %}<button class="btn red" name="status" value="closed">설문 마감</button>{% endif %}
-  </form>
+  <div class="headacts">
+    <a class="btn ghost" href="{{ url_for('admin.survey_preview', sid=s.id) }}" target="_blank">학생 화면 미리보기</a>
+    <form method="post" action="{{ url_for('admin.survey_status', sid=s.id) }}" class="row">
+      <input type="hidden" name="csrf" value="{{ csrf_token }}">
+      {% if s.status == 'draft' %}<button class="btn teal" name="status" value="open" {{ 'disabled title="문항을 먼저 넣어 주세요"'|safe if not pg.nq }} onclick="return confirm('설문을 시작할까요? 시작하면 학생이 응답할 수 있습니다.')">설문 시작</button>{% endif %}
+      {% if s.status == 'closed' %}<button class="btn ghost" name="status" value="open" onclick="return confirm('마감한 설문을 다시 열까요?')">다시 열기</button>{% endif %}
+      {% if s.status == 'open' %}<button class="btn red" name="status" value="closed" onclick="return confirm('설문을 마감할까요? 마감하면 학생이 더 응답할 수 없습니다.')">설문 마감</button>{% endif %}
+    </form>
+  </div>
 </div>
 <div class="steps">
-  <a href="{{ url_for('admin.survey_edit', sid=s.id) }}" class="{{ 'on' if step == 1 }}"><i>1</i><span>설문 작성<small>제목, 문항, 언어</small></span></a>
-  <a href="{{ url_for('admin.recipients', sid=s.id) }}" class="{{ 'on' if step == 2 }}"><i>2</i><span>대상과 발송<small>명단, 메일, 링크, QR</small></span></a>
-  <a href="{{ url_for('admin.results', sid=s.id) }}" class="{{ 'on' if step == 3 }}"><i>3</i><span>결과<small>응답률, 통계, 내려받기</small></span></a>
+  <a href="{{ url_for('admin.survey_edit', sid=s.id) }}" class="{{ 'on' if step == 1 }}"><i class="{{ 'done' if pg.nq and step != 1 }}">1</i><span>문항 만들기<small>{% if pg.nq %}<b>{{ pg.nq }}개</b> 문항{% else %}서식·문항·번역{% endif %}</small></span></a>
+  <a href="{{ url_for('admin.recipients', sid=s.id) }}" class="{{ 'on' if step == 2 }}"><i class="{{ 'done' if pg.sent and step != 2 }}">2</i><span>보내기<small>{% if s.mode == 'public' %}링크·QR·안내문{% elif pg.nrec %}<b>{{ pg.nrec }}명</b> 명단{% else %}명단·메일·개인 링크{% endif %}</small></span></a>
+  <a href="{{ url_for('admin.results', sid=s.id) }}" class="{{ 'on' if step == 3 }}"><i>3</i><span>결과<small>{% if pg.nresp %}<b>{{ pg.nresp }}건</b> 응답{% else %}통계·비교·내려받기{% endif %}</small></span></a>
 </div>

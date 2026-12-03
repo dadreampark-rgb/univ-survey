@@ -278,6 +278,7 @@ def test_update_notice_banner(app, client, monkeypatch):
     assert info["newer"] is True
     html = client.get("/admin/").get_data(as_text=True)
     assert "보안 업데이트" in html and "v9.0.0" in html
+    assert 'class="newtag sec">보안 v9.0.0' in html  # 위쪽 메뉴에도 표시
     # 이미 최신이면 알림 없음
     monkeypatch.setattr(updater, "_fetch", lambda url, limit=0: json.dumps({"version": "0.9.0"}).encode())
     updater.check_for_update(Path(app.config["DATA_DIR"]), "http://example/manifest.json")
@@ -400,3 +401,105 @@ def test_trial_start_survives_file_delete(tmp_path):
     (d / "license.json").unlink()            # 파일만 지워도
     create_app(d, testing=True)
     assert L.load(d)["trial_started"] == "2026-01-01"  # DB 기록으로 되살아남
+
+
+# ── v1.2: 쉬워진 화면·고도화된 결과 ─────────────────
+def test_preset_bank_preview_poster(app, client):
+    """서식으로 만들면 문항이 채워지고, 자주 쓰는 문항·미리보기·안내문이 동작한다."""
+    setup_admin(client)
+    page = client.get("/admin/surveys/new").get_data(as_text=True)
+    assert "프로그램·행사 만족도" in page and "누가 응답했는지" in page
+    r = post(client, "/admin/surveys/new", {"preset": "event", "title": "", "mode": "public", "owner_dept": "학생처"})
+    sid = int(re.search(r"/admin/surveys/(\d+)", r.headers["Location"]).group(1))
+    with app.app_context():
+        from app.surveys import load_survey, load_questions
+        s, qs = load_survey(sid), load_questions(sid)
+    assert s["title"]["ko"] == "프로그램 참여 만족도 조사"  # 비우면 서식 제목
+    assert len(qs) == 7 and qs[0]["qtype"] == "scale" and "en" in qs[0]["text"]
+    # 설문 언어에 없는 영어는 자주 쓰는 문항에서 빠진다
+    post(client, f"/admin/surveys/{sid}/questions/bank", {"key": "recommend"})
+    with app.app_context():
+        from app.surveys import load_questions
+        last = load_questions(sid)[-1]
+    assert last["text"] == {"ko": "다른 학생에게 추천하고 싶다"}
+    page = client.get(f"/admin/surveys/{sid}").get_data(as_text=True)
+    assert "시작 전 점검" in page and "문항 8개" in page and "마감 일시 없음" in page
+    # 목록의 다음 할 일
+    assert "점검하고 시작하기" in client.get("/admin/").get_data(as_text=True)
+    # 미리보기: 준비 중이어도 보이고, 제출 폼은 막힘
+    html = client.get(f"/admin/surveys/{sid}/preview").get_data(as_text=True)
+    assert "미리보기" in html and "전반적으로 이 프로그램에 만족한다" in html and "alertPreview" in html
+    assert "프로그램 참여 만족도 조사" in client.get(f"/admin/surveys/{sid}/poster").get_data(as_text=True)
+    # 빈 서식은 제목이 필요하다
+    r = post(client, "/admin/surveys/new", {"preset": "blank", "title": "", "mode": "roster"})
+    assert r.status_code == 200 and "제목을 입력" in r.get_data(as_text=True)
+
+
+def test_results_analysis(app, client):
+    """100점 환산·긍정 비율·낱말 분석·집단 비교."""
+    setup_admin(client)
+    sid = make_survey(client, mode="roster", langs=())
+    post(client, f"/admin/surveys/{sid}/questions", {"qtype": "scale", "text_ko": "만족한다", "required": "1", "scale_points": "5"})
+    post(client, f"/admin/surveys/{sid}/questions", {"qtype": "long", "text_ko": "의견", "scale_points": "5"})
+    roster = xlsx([["학번", "이름", "학과", "이메일"]] +
+                  [[str(i), f"학생{i}", "경영학과" if i < 4 else "컴퓨터공학과", f"s{i}@x.kr"] for i in range(8)])
+    client.post(f"/admin/surveys/{sid}/recipients/upload", data={"file": (roster, "r.xlsx"), "csrf": csrf(client)},
+                content_type="multipart/form-data")
+    assert "명단 8명" in client.get(f"/admin/surveys/{sid}").get_data(as_text=True)
+    post(client, f"/admin/surveys/{sid}/status", {"status": "open"})
+    assert "안내 보내기" in client.get("/admin/").get_data(as_text=True)
+    page = client.get(f"/admin/surveys/{sid}/recipients").get_data(as_text=True)
+    assert "8명에게 안내 메일 보내기" in page and "참여 안내" in page  # 메일 미리보기
+    with app.app_context():
+        from app.db import get_db
+        db = get_db()
+        toks = [r[0] for r in db.execute("SELECT token FROM recipients ORDER BY id")]
+        q1, q2 = [r[0] for r in db.execute("SELECT id FROM questions ORDER BY position")]
+    scores = [5, 5, 4, 4, 2, 1, 2, 3]
+    notes = ["기숙사 시설이 낡았어요", "기숙사가 멀어요", "좋아요", "", "", "수업 자료 부족", "기숙사 개선", ""]
+    for tok, sc, nt in zip(toks, scores, notes):
+        r = client.post(f"/r/{tok}", data={"lang": "ko", "consent": "1", f"q{q1}": str(sc), f"q{q2}": nt})
+        assert r.status_code == 200
+    with app.app_context():
+        from app import surveys as S
+        s, qs = S.load_survey(sid), S.load_questions(sid)
+        st = S.question_stats(s, qs)
+        it = st["questions"][0]
+        assert it["mean"] == 3.25 and it["top2"] == 50.0 and it["bottom2"] == 37.5 and it["score100"] == 56.2
+        assert st["overall100"] == 56.2 and st["trend"] and st["trend"][0]["n"] == 8
+        assert {"word": "기숙사", "n": 3} in st["questions"][1]["keywords"]
+        cmp = S.compare_groups(s, qs, "dept")
+        rows = {r["key"]: r["cells"][0] for r in cmp["rows"]}
+        assert rows == {"경영학과": 4.5, "컴퓨터공학과": 2.0}
+        hidden = S.compare_groups(s, qs, "dept", min_n=5)
+        assert all(r["hidden"] for r in hidden["rows"])
+    html = client.get(f"/admin/surveys/{sid}/results").get_data(as_text=True)
+    assert "종합 만족도" in html and "한눈에 보기" in html and "학과별 비교" in html and "기숙사" in html
+    post(client, f"/admin/surveys/{sid}/status", {"status": "closed"})
+    assert "결과 보기" in client.get("/admin/").get_data(as_text=True)
+
+
+def test_inline_question_edit(app, client):
+    """문항을 그 자리에서 고친다 (번역 포함)."""
+    setup_admin(client)
+    sid = make_survey(client, mode="public", langs=("en",))
+    post(client, f"/admin/surveys/{sid}/questions", {"qtype": "single", "text_ko": "학년", "options_ko": "1\n2", "required": "1"})
+    with app.app_context():
+        from app.surveys import load_questions
+        qid = load_questions(sid)[0]["id"]
+    page = client.get(f"/admin/surveys/{sid}").get_data(as_text=True)
+    assert f'action="/admin/surveys/{sid}/questions/{qid}"' in page and "번역 없음: English" in page
+    r = post(client, f"/admin/surveys/{sid}/questions/{qid}", {"qtype": "single", "text_ko": "학년은?", "options_ko": "1\n2",
+                                                             "text_en": "Year?", "options_en": "1st\n2nd", "required": "1"})
+    assert r.status_code == 302
+    with app.app_context():
+        from app.surveys import load_questions
+        q = load_questions(sid)[0]
+    assert q["text"] == {"ko": "학년은?", "en": "Year?"} and q["options"][1] == {"ko": "2", "en": "2nd"}
+
+
+def test_translation_fallback_prefers_english():
+    from app.i18n import pick
+    t = {"ko": "만족한다", "en": "Satisfied"}
+    assert pick(t, "vi") == "Satisfied" and pick(t, "ko") == "만족한다" and pick({"ko": "만족"}, "vi") == "만족"
+    assert pick({"en": "Only English"}, "ko") == "Only English"

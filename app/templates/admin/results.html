@@ -7,56 +7,133 @@
 <div style="border-bottom:2px solid var(--ink);padding-bottom:10px;margin-bottom:18px">
   <div class="muted small">{{ school }} {{ s.owner_dept }}</div>
   <h1 style="margin:4px 0">{{ s.title.ko }} 결과 보고</h1>
-  <div class="muted small">출력일 {{ now if now is defined else '' }} · 대학 설문조사 자동화 프로그램 v{{ VERSION }}</div>
+  <div class="muted small">출력일 {{ now if now is defined else '' }}{% if seg_col %} · {{ SEGMENTS[seg_col] }}: {{ LANGUAGES.get(seg_val, seg_val) if seg_col == 'lang' else seg_val }}{% endif %} · 대학 설문조사 자동화 프로그램 v{{ VERSION }}</div>
 </div>
 {% endif %}
 
 <div class="card tight noprint">
   <form method="get" class="row">
-    <b class="small">집단별 보기</b>
-    {% set labels = {'dept':'학과','grade':'학년','nationality':'국적','lang':'응답 언어'} %}
+    <b class="small">보기</b>
     <select name="seg" onchange="this.form.val.value='';this.form.submit()" style="width:auto">
-      <option value="">전체</option>
-      {% for c, vals in seg_opts.items() if vals %}<option value="{{ c }}" {{ 'selected' if seg_col == c }}>{{ labels[c] }}</option>{% endfor %}
+      <option value="">전체 응답</option>
+      {% for c, vals in seg_opts.items() if vals %}<option value="{{ c }}" {{ 'selected' if seg_col == c }}>{{ SEGMENTS[c] }}별로 골라 보기</option>{% endfor %}
     </select>
     {% if seg_col %}
     <select name="val" onchange="this.form.submit()" style="width:auto">
       {% for v in seg_opts[seg_col] %}<option value="{{ v }}" {{ 'selected' if seg_val == v }}>{{ LANGUAGES.get(v, v) if seg_col == 'lang' else v }}</option>{% endfor %}
     </select>
+    <a class="small" href="{{ url_for('admin.results', sid=s.id) }}">전체로</a>
     {% else %}<input type="hidden" name="val">{% endif %}
     <span style="flex:1"></span>
-    <a class="btn ghost sm" href="{{ url_for('admin.results', sid=s.id, seg=seg_col or '', val=seg_val or '', print=1) }}" target="_blank">인쇄·PDF용 보기</a>
+    <a class="btn ghost sm" href="{{ url_for('admin.results', sid=s.id, seg=seg_col or '', val=seg_val or '', print=1) }}" target="_blank">보고서 인쇄·PDF</a>
     <a class="btn sm" href="{{ url_for('admin.results_export', sid=s.id) }}">엑셀 내려받기</a>
   </form>
 </div>
 {% if print_mode %}<script>window.addEventListener('load',()=>setTimeout(()=>window.print(),400));</script>{% endif %}
 
 <div class="stats">
-  <div class="kpi"><div class="v">{{ st.n }}<small>건</small></div><div class="l">응답 수{% if seg_col %} ({{ seg_val }}){% endif %}</div></div>
+  <div class="kpi"><div class="v">{{ st.n }}<small>건</small></div><div class="l">응답 수{% if seg_col %} ({{ LANGUAGES.get(seg_val, seg_val) if seg_col == 'lang' else seg_val }}){% endif %}</div></div>
   {% if rates.total %}
   <div class="kpi"><div class="v">{{ rates.rate }}<small>%</small></div><div class="l">응답률 ({{ rates.done }}/{{ rates.total }}명)</div></div>
   {% endif %}
+  {% if st.overall100 is not none and not hidden %}
+  <div class="kpi"><div class="v">{{ st.overall100 }}<small>점</small></div><div class="l">종합 만족도 (100점 환산)</div></div>
+  {% endif %}
+  {% if st.minutes %}
+  <div class="kpi"><div class="v">{{ st.minutes }}<small>분</small></div><div class="l">응답에 걸린 시간 (중앙값)</div></div>
+  {% else %}
   <div class="kpi"><div class="v">{{ st.questions|length }}<small>문항</small></div><div class="l">문항 수</div></div>
-  <div class="kpi"><div class="v">{{ st.by_lang|length }}<small>개</small></div><div class="l">응답 언어 {% for l, n in st.by_lang.items() %}{{ LANGUAGES.get(l, l) }} {{ n }}{{ ', ' if not loop.last }}{% endfor %}</div></div>
+  {% endif %}
+  {% if st.by_lang|length > 1 %}
+  <div class="kpi"><div class="v">{{ st.by_lang|length }}<small>개</small></div><div class="l">응답 언어 {% for l, n in st.by_lang.most_common() %}{{ LANGUAGES.get(l, l) }} {{ n }}{{ ', ' if not loop.last }}{% endfor %}</div></div>
+  {% endif %}
 </div>
 
 {% if hidden %}
 <div class="notice warn">익명 설문이라 응답이 {{ MIN_GROUP }}건 미만인 집단의 결과는 표시하지 않습니다 (개인 추정 방지).</div>
 {% elif st.n == 0 %}
-<div class="card" style="text-align:center;padding:50px"><h2>아직 응답이 없습니다</h2><p class="muted">학생이 응답하면 여기에 바로 나타납니다.</p></div>
+<div class="card empty"><h2>아직 응답이 없습니다</h2>
+  <p class="muted">학생이 응답하면 여기에 바로 나타납니다.{% if s.status == 'draft' %} 설문이 아직 <b>준비 중</b>입니다 — 위쪽 [설문 시작]을 누르세요.{% endif %}</p>
+  <p><a class="btn ghost sm" href="{{ url_for('admin.recipients', sid=s.id) }}">보내기 화면으로</a></p></div>
 {% else %}
+
+<div class="grid g2" style="align-items:start">
+  {% if st.scale_overview %}
+  <div class="card overview">
+    <h2>한눈에 보기</h2>
+    <p class="small muted" style="margin-top:-6px">척도 문항을 100점으로 환산해 높은 순으로 놓았습니다. 긍정 = 상위 두 점수(5점 척도의 4·5점)를 고른 비율.</p>
+    {% set ov = st.scale_overview %}
+    {% for x in ov %}
+      <div class="statrow"><span class="small">Q{{ x.no }}. {{ x.text }}{% if ov|length >= 3 and loop.first %}<span class="tag hi">강점</span>{% elif ov|length >= 3 and loop.last %}<span class="tag lo">개선</span>{% endif %}</span>
+        <div class="bar"><i style="width:{{ x.score100 }}%"></i></div>
+        <span class="n"><b style="color:var(--ink)">{{ x.score100 }}점</b> · 긍정 {{ x.top2 }}%</span></div>
+    {% endfor %}
+  </div>
+  {% endif %}
+  {% if st.trend|length > 1 %}
+  <div class="card">
+    <h2>날짜별 응답</h2>
+    <div class="trend">{% for d in st.trend %}<i style="height:{{ [d.pct, 2]|max }}%" title="{{ d.day }}: {{ d.n }}건"></i>{% endfor %}</div>
+    <div class="trendax"><span>{{ st.trend[0].day[5:] }}</span><span>최다 {{ st.trend|map(attribute='n')|max }}건/일</span><span>{{ st.trend[-1].day[5:] }}</span></div>
+    <p class="small muted" style="margin-bottom:0">안내 메일·재발송 직후 응답이 늘었는지 확인해 보세요.</p>
+  </div>
+  {% endif %}
+</div>
+
 {% for item in st.questions %}
 <div class="card">
   <div class="qhead" style="margin-bottom:12px"><span class="qno">Q{{ loop.index }}</span>
-    <div><b>{{ item.q.text.ko }}</b><div class="muted small">응답 {{ item.n }}건{% if item.mean is defined %} · 평균 <b>{{ item.mean }}</b> / {{ item.q.scale_points }} (표준편차 {{ item.sd }}){% endif %}</div></div></div>
+    <div><b>{{ item.q.text.ko }}</b><div class="muted small">{{ {'single':'하나 선택','multi':'여러 개 선택','scale':'척도','short':'짧은 답','long':'긴 의견'}[item.q.qtype] }} · 응답 {{ item.n }}건{% if item.q.qtype == 'multi' %} · 비율은 응답자 기준이라 합이 100%를 넘을 수 있습니다{% endif %}</div></div></div>
+  {% if item.mean is defined %}
+    <div class="scalesum"><span>평균 <b>{{ item.mean }}</b> / {{ item.q.scale_points }}</span><span>100점 환산 <b>{{ item.score100 }}</b></span>
+      <span>긍정 <b style="color:var(--ink)">{{ item.top2 }}%</b></span><span>부정 <b style="color:var(--omr)">{{ item.bottom2 }}%</b></span><span>표준편차 {{ item.sd }}</span></div>
+    <div class="stack" title="부정 {{ item.bottom2 }}% · 보통 · 긍정 {{ item.top2 }}%"><i class="neg" style="width:{{ item.bottom2 }}%"></i><i class="mid" style="width:{{ [100 - item.top2 - item.bottom2, 0]|max }}%"></i><i class="pos" style="width:{{ item.top2 }}%"></i></div>
+  {% endif %}
   {% if item.rows is defined %}
+    {% set mx = item.rows|map(attribute='count')|max %}
     {% for r in item.rows %}
-      <div class="statrow{{ ' lead' if r.count and r.count == item.rows|map(attribute='count')|max }}"><span>{{ r.label }}{% if item.q.qtype == 'scale' %}점{% endif %}</span><div class="bar"><i style="width:{{ r.pct }}%"></i></div><span class="n">{{ r.pct }}% ({{ r.count }})</span></div>
+      <div class="statrow{{ ' lead' if r.count and r.count == mx }}"><span>{{ r.label }}{% if item.q.qtype == 'scale' %}점{% endif %}</span><div class="bar"><i style="width:{{ r.pct }}%"></i></div><span class="n">{{ r.pct }}% ({{ r.count }})</span></div>
     {% endfor %}
   {% else %}
-    <div class="texts">{% for tx in item.texts %}<div>{{ tx }}</div>{% else %}<div class="muted">응답 없음</div>{% endfor %}</div>
+    {% if item.keywords %}
+    <div class="small muted" style="margin-bottom:6px">자주 나온 낱말 (응답 수) — 누르면 그 낱말이 들어간 의견만 봅니다</div>
+    <div class="kw noprint" data-for="t{{ loop.index }}">{% for k in item.keywords %}<button type="button" data-w="{{ k.word }}">{{ k.word }}<small>{{ k.n }}</small></button>{% endfor %}</div>
+    {% endif %}
+    {% if item.texts|length > 5 %}<input type="text" class="textfind noprint" data-for="t{{ loop.index }}" placeholder="의견 안에서 찾기">{% endif %}
+    <div class="texts" id="t{{ loop.index }}">{% for tx in item.texts %}<div>{{ tx }}</div>{% else %}<div class="muted">응답 없음</div>{% endfor %}</div>
   {% endif %}
 </div>
 {% endfor %}
+
+{% if compare and compare.rows|length > 1 %}
+<div class="card cmp">
+  <div class="between"><h2 style="margin:0">{{ compare.label }}별 비교 (척도 평균)</h2>
+    <form method="get" class="row noprint"><select name="cmp" onchange="this.form.submit()" style="width:auto;padding:5px 8px">
+      {% for c, vals in seg_opts.items() if vals|length > 1 %}<option value="{{ c }}" {{ 'selected' if cmp_col == c }}>{{ SEGMENTS[c] }}별</option>{% endfor %}
+    </select></form></div>
+  <p class="small muted">전체 평균보다 0.3점 이상 높으면 초록, 낮으면 빨강으로 표시합니다.{% if s.mode != 'roster' %} 익명 설문이라 응답이 {{ MIN_GROUP }}건 미만인 집단은 가립니다.{% endif %}</p>
+  <table>
+    <tr><th>{{ compare.label }}</th><th>응답</th>{% for q in compare.questions %}<th title="{{ q.text.ko }}">Q{{ (st.questions|map(attribute='q')|map(attribute='id')|list).index(q.id) + 1 }}<span>{{ q.text.ko }}</span></th>{% endfor %}</tr>
+    <tr><td><b>전체</b></td><td>{{ st.n }}</td>{% for v in compare.overall %}<td><b>{{ v if v is not none else '—' }}</b></td>{% endfor %}</tr>
+    {% for r in compare.rows %}
+    <tr><td>{{ LANGUAGES.get(r.key, r.key) if cmp_col == 'lang' else r.key }}</td><td>{{ r.n }}</td>
+      {% if r.hidden %}<td colspan="{{ compare.questions|length }}" class="muted small">응답 {{ MIN_GROUP }}건 미만 — 표시하지 않음</td>
+      {% else %}{% for v in r.cells %}{% set o = compare.overall[loop.index0] %}
+        <td class="{{ 'up' if v is not none and o is not none and v - o >= 0.3 else ('down' if v is not none and o is not none and o - v >= 0.3 else '') }}">{{ v if v is not none else '—' }}</td>{% endfor %}{% endif %}</tr>
+    {% endfor %}
+  </table>
+</div>
 {% endif %}
+{% endif %}
+<script>
+(function(){
+  function filter(id, q){ q=(q||'').toLowerCase();
+    document.querySelectorAll('#'+id+' > div').forEach(function(d){ d.style.display=(!q||d.textContent.toLowerCase().indexOf(q)>=0)?'':'none'; }); }
+  document.querySelectorAll('.kw').forEach(function(box){
+    box.querySelectorAll('button').forEach(function(b){ b.onclick=function(){
+      var on=!b.classList.contains('on'); box.querySelectorAll('button').forEach(function(x){x.classList.remove('on')});
+      if(on) b.classList.add('on'); filter(box.dataset.for, on?b.dataset.w:''); }; }); });
+  document.querySelectorAll('.textfind').forEach(function(inp){ inp.oninput=function(){ filter(inp.dataset.for, inp.value); }; });
+})();
+</script>
 {% endblock %}

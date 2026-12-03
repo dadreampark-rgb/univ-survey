@@ -195,8 +195,11 @@ def t(lang: str, key: str, **kw) -> str:
     return s.format(**kw) if kw else s
 
 
-def pick(i18n: dict, lang: str, fallback_order=("ko", "en")) -> str:
-    """{언어코드: 문자열}에서 lang 값을 고르고, 비어 있으면 대체 언어를 쓴다."""
+def pick(i18n: dict, lang: str, fallback_order=None) -> str:
+    """{언어코드: 문자열}에서 lang 값을 고르고, 비어 있으면 대체 언어를 쓴다.
+    외국어 화면은 영어 → 한국어 순으로, 한국어 화면은 한국어 → 영어 순으로 대신 보여 준다."""
+    if fallback_order is None:
+        fallback_order = ("ko", "en") if lang == "ko" else ("en", "ko")
     if not isinstance(i18n, dict):
         return str(i18n or "")
     if i18n.get(lang):

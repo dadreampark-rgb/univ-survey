@@ -16,7 +16,7 @@
     <a href="{{ url_for('admin.dashboard') }}" class="{{ 'on' if request.endpoint in ('admin.dashboard','admin.survey_new') }}">설문 목록</a>
     <a href="{{ url_for('admin.settings') }}" class="{{ 'on' if request.endpoint == 'admin.settings' }}">설정</a>
     <a href="{{ url_for('admin.license') }}" class="{{ 'on' if request.endpoint == 'admin.license' }}">제품 키</a>
-    <a href="{{ url_for('update.page') }}" class="{{ 'on' if request.endpoint == 'update.page' }}">업데이트{% if update_notice %}<b class="dot"></b>{% endif %}</a>
+    <a href="{{ url_for('update.page') }}" class="{{ 'on' if request.endpoint == 'update.page' }}" {% if update_notice %}title="새 버전 v{{ update_notice.version }}이(가) 있습니다"{% endif %}>업데이트{% if update_notice %}<span class="newtag {{ 'sec' if update_notice.security }}">{{ '보안' if update_notice.security else '새 버전' }} v{{ update_notice.version }}</span>{% endif %}</a>
   </nav>
   <div class="who">
     <span>v{{ VERSION }}</span><span>{{ session.get('admin') }}</span>

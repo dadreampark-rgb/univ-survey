@@ -3,80 +3,124 @@
 {% block body %}
 {% set step = 1 %}{% include "admin/_steps.html" %}
 
-<div class="grid" style="grid-template-columns:1fr 340px;align-items:start">
+<div class="grid" style="grid-template-columns:minmax(0,1fr) 340px;align-items:start">
 <div>
-  <!-- 문항 목록 -->
+  <!-- 문항 목록: 눌러서 바로 고치기 -->
   <div class="card" id="questions">
-    <div class="between"><h2 style="margin:0">문항 ({{ questions|length }})</h2>
-      {% if has_responses %}<span class="badge open">응답이 있어 문구 수정만 가능</span>{% endif %}</div>
+    <div class="between"><h2 style="margin:0">문항 {{ questions|length }}개</h2>
+      {% if has_responses %}<span class="badge open">응답이 있어 문구만 고칠 수 있습니다</span>
+      {% elif questions %}<span class="muted small">문항을 누르면 그 자리에서 고칠 수 있습니다</span>{% endif %}</div>
     <div style="margin-top:14px">
     {% for q in questions %}
-      <div class="qitem">
-        <div class="between">
-          <div class="qhead"><span class="qno">Q{{ loop.index }}</span>
-            <div><b>{{ q.text.ko }}</b>{% if q.required %} <span class="badge draft">필수</span>{% endif %}
-              <div class="meta">{{ QTYPES[q.qtype] }}{% if q.qtype == 'scale' %} · {{ q.scale_points }}점{% endif %}
-                {% if q.options %} · {% for o in q.options %}{{ o.ko }}{{ ' / ' if not loop.last }}{% endfor %}{% endif %}
-                {% set missing = s.languages|reject('in', q.text.keys()|list)|list %}
-                {% if missing %} · <span style="color:var(--amber)">번역 없음: {{ missing|join(', ') }}</span>{% endif %}
-              </div></div></div>
-          <div class="row" style="gap:4px">
-            <form method="post" action="{{ url_for('admin.question_move', sid=s.id, qid=q.id) }}"><input type="hidden" name="csrf" value="{{ csrf_token }}"><button class="btn ghost sm" name="dir" value="up" title="위로">↑</button><button class="btn ghost sm" name="dir" value="down" title="아래로">↓</button></form>
-            <a class="btn ghost sm" href="{{ url_for('admin.question_edit', sid=s.id, qid=q.id) }}">고치기</a>
-            {% if not has_responses %}
-            <form method="post" action="{{ url_for('admin.question_delete', sid=s.id, qid=q.id) }}" onsubmit="return confirm('이 문항을 지울까요?')"><input type="hidden" name="csrf" value="{{ csrf_token }}"><button class="btn ghost sm">지우기</button></form>
-            {% endif %}
-          </div>
-        </div>
+      <div class="qitem" id="q{{ q.id }}">
+        <details>
+          <summary>
+            <div class="between" style="align-items:flex-start;flex-wrap:nowrap">
+              <div class="qhead"><span class="qno">Q{{ loop.index }}</span>
+                <div><b>{{ q.text.ko }}</b>{% if q.required %} <span class="badge draft">필수</span>{% endif %}
+                  <div class="meta">{{ QTYPES[q.qtype] }}{% if q.qtype == 'scale' %} · 1~{{ q.scale_points }}점{% endif %}
+                    {% if q.options %} · {% for o in q.options %}{{ o.ko }}{{ ' / ' if not loop.last }}{% endfor %}{% endif %}
+                    {% set missing = s.languages|reject('in', q.text.keys()|list)|list %}
+                    {% if missing %} · <span style="color:var(--warn)">번역 없음: {% for l in missing %}{{ LANGUAGES[l] }}{{ ', ' if not loop.last }}{% endfor %}</span>{% endif %}
+                  </div></div></div>
+              <div class="qtools">
+                <button type="button" class="btn ghost sm" onclick="var d=this.closest('details');d.open=!d.open">고치기</button>
+                <form method="post" action="{{ url_for('admin.question_move', sid=s.id, qid=q.id) }}"><input type="hidden" name="csrf" value="{{ csrf_token }}"><button class="btn ghost sm" name="dir" value="up" title="위로" {{ 'disabled' if loop.first }}>↑</button><button class="btn ghost sm" name="dir" value="down" title="아래로" {{ 'disabled' if loop.last }}>↓</button></form>
+                {% if not has_responses %}
+                <form method="post" action="{{ url_for('admin.question_delete', sid=s.id, qid=q.id) }}" onsubmit="return confirm('이 문항을 지울까요?')"><input type="hidden" name="csrf" value="{{ csrf_token }}"><button class="btn ghost sm" title="지우기">지우기</button></form>
+                {% endif %}
+              </div>
+            </div>
+          </summary>
+          <form method="post" action="{{ url_for('admin.question_edit', sid=s.id, qid=q.id) }}" class="qf qform">
+            <input type="hidden" name="csrf" value="{{ csrf_token }}">
+            {% include "admin/_question_form.html" %}
+            <p class="row" style="margin:14px 0 0"><button class="btn teal sm">고친 내용 저장</button>
+              <button type="button" class="btn ghost sm" onclick="this.closest('details').open=false">닫기</button></p>
+          </form>
+        </details>
       </div>
     {% else %}
-      <div class="notice">아직 문항이 없습니다. 아래에서 문항을 추가하거나, 오른쪽에서 엑셀 문항표를 올리세요.</div>
+      <div class="notice">아직 문항이 없습니다. 아래에서 유형을 골라 문항을 넣거나, <b>자주 쓰는 문항</b>을 눌러 바로 넣으세요.</div>
     {% endfor %}
     </div>
   </div>
 
-  <!-- 문항 추가 -->
   {% if not has_responses %}
-  <div class="card">
-    <h2>문항 추가</h2>
-    <form method="post" action="{{ url_for('admin.question_add', sid=s.id) }}">
+  <!-- 문항 추가 -->
+  <div class="card" id="add">
+    <h2>문항 넣기</h2>
+    <div class="muted small" style="margin-bottom:6px">자주 쓰는 문항 — 누르면 바로 들어갑니다 (한국어·영어)</div>
+    <div class="bank">
+      {% for key, item in BANK.items() %}
+      <form method="post" action="{{ url_for('admin.question_bank', sid=s.id) }}"><input type="hidden" name="csrf" value="{{ csrf_token }}"><button name="key" value="{{ key }}">+ {{ item[0] }}</button></form>
+      {% endfor %}
+    </div>
+    <form method="post" action="{{ url_for('admin.question_add', sid=s.id) }}" class="qf" style="margin-top:14px;border-top:1px solid var(--line2);padding-top:4px">
       <input type="hidden" name="csrf" value="{{ csrf_token }}">
-      {% include "admin/_question_form.html" %}
-      <p style="margin-top:16px"><button class="btn teal">문항 추가</button></p>
+      {% set q = none %}{% include "admin/_question_form.html" %}
+      <p style="margin-top:16px"><button class="btn teal">문항 넣기</button></p>
     </form>
   </div>
   {% endif %}
 </div>
 
-<div>
+<div class="side">
+  {% if s.status == 'draft' %}
+  <div class="card">
+    <h3>시작 전 점검</h3>
+    <ul class="checks">
+      {% for c in checks %}
+      <li class="{{ 'ok' if c.ok else ('no' if c.ok is not none else '') }} {{ 'must' if c.must }}"><div><b>{{ c.label }}</b>{% if c.hint %}<p class="hint">{{ c.hint }}</p>{% endif %}</div></li>
+      {% endfor %}
+    </ul>
+    <p class="small muted" style="margin:10px 0 0">준비가 되면 위쪽 <b>[설문 시작]</b>을 누르세요. 그 전에는 학생에게 보이지 않습니다.</p>
+  </div>
+  {% endif %}
+
   <!-- 기본 정보 -->
   <form method="post" class="card">
     <input type="hidden" name="csrf" value="{{ csrf_token }}">
     <h3>기본 정보</h3>
-    {% for l in s.languages %}
-      <label>제목 ({{ LANGUAGES[l] }})</label><input type="text" dir="auto" name="title_{{ l }}" value="{{ s.title.get(l, '') }}">
-      <label>안내문 ({{ LANGUAGES[l] }})</label><textarea dir="auto" name="desc_{{ l }}" style="min-height:60px">{{ s.description.get(l, '') }}</textarea>
-    {% endfor %}
-    <label>담당 부서</label><input type="text" name="owner_dept" value="{{ s.owner_dept }}">
+    <label>제목</label><input type="text" name="title_ko" value="{{ s.title.get('ko', '') }}" required>
+    <label>첫 화면 안내문 <span class="muted small">(선택)</span></label>
+    <textarea name="desc_ko" style="min-height:70px" placeholder="예: 응답에는 약 3분이 걸립니다. 결과는 학생 지원 개선에만 씁니다.">{{ s.description.get('ko', '') }}</textarea>
     <label>마감 일시</label><input type="datetime-local" name="closes_at" value="{{ (s.closes_at or '')[:16]|replace(' ', 'T') }}">
-    <label>응답 방식</label>
-    <select name="mode" {{ 'disabled' if has_responses }}>
-      {% for k, v in MODES.items() %}<option value="{{ k }}" {{ 'selected' if k == s.mode }}>{{ v }}</option>{% endfor %}
-    </select>
-    {% if has_responses %}<input type="hidden" name="mode" value="{{ s.mode }}">{% endif %}
-    <label>설문 언어</label>
-    <div class="langs">
-      {% for code, name in LANGUAGES.items() if code != 'ko' %}
-        <label><input type="checkbox" name="languages" value="{{ code }}" {{ 'checked' if code in s.languages }}> {{ name }}</label>
+    <label>담당 부서</label><input type="text" name="owner_dept" value="{{ s.owner_dept }}">
+
+    {% set others = s.languages|reject('equalto', 'ko')|list %}
+    {% if others %}
+    <details class="trans">
+      <summary>제목·안내문 번역</summary>
+      {% for l in others %}
+      <div class="tl"><b class="small">{{ LANGUAGES[l] }}</b>
+        <input type="text" dir="auto" name="title_{{ l }}" value="{{ s.title.get(l, '') }}" placeholder="제목" style="margin-top:4px">
+        <textarea dir="auto" name="desc_{{ l }}" style="min-height:50px;margin-top:6px" placeholder="안내문">{{ s.description.get(l, '') }}</textarea></div>
       {% endfor %}
-    </div>
-    <label>명단 보관 기간 (마감 후, 일)</label><input type="number" name="retention_days" min="1" value="{{ s.retention_days }}">
-    <div class="hint">기간이 지나면 학번·이름·이메일을 자동으로 지우고 통계만 남깁니다.</div>
+    </details>
+    {% endif %}
+
+    <details class="trans">
+      <summary>응답 방식·언어·보관 기간</summary>
+      <label>응답 방식</label>
+      <select name="mode" {{ 'disabled' if has_responses }}>
+        {% for k, v in MODES.items() %}<option value="{{ k }}" {{ 'selected' if k == s.mode }}>{{ v }}</option>{% endfor %}
+      </select>
+      {% if has_responses %}<input type="hidden" name="mode" value="{{ s.mode }}"><div class="hint">응답이 있어 바꿀 수 없습니다.</div>{% endif %}
+      <label>설문 언어 <span class="muted small">(한국어는 기본)</span></label>
+      <div class="langs">
+        {% for code, name in LANGUAGES.items() if code != 'ko' %}
+          <label><input type="checkbox" name="languages" value="{{ code }}" {{ 'checked' if code in s.languages }}> {{ name }}</label>
+        {% endfor %}
+      </div>
+      <label>명단 보관 기간 (마감 후, 일)</label><input type="number" name="retention_days" min="1" value="{{ s.retention_days }}">
+      <div class="hint">기간이 지나면 학번·이름·이메일을 자동으로 지우고 통계만 남깁니다.</div>
+    </details>
     <p style="margin-top:14px"><button class="btn">저장</button></p>
   </form>
 
-  <div class="card">
-    <h3>엑셀 문항표로 한 번에 만들기</h3>
+  <details class="card">
+    <summary>엑셀 문항표로 한 번에 넣기</summary>
     <p class="small muted">양식을 내려받아 문항을 적은 뒤 올리면 문항이 추가됩니다. 언어별 열을 채우면 번역도 함께 들어갑니다.</p>
     <a class="btn ghost sm" href="{{ url_for('admin.questions_template', langs=s.languages|join(',')) }}">문항표 양식 내려받기</a>
     {% if not has_responses %}
@@ -86,18 +130,23 @@
       <p><button class="btn sm">문항표 올리기</button></p>
     </form>
     {% endif %}
-  </div>
+  </details>
 
-  <div class="card">
-    <h3>기타</h3>
-    <form method="post" action="{{ url_for('admin.survey_duplicate', sid=s.id) }}"><input type="hidden" name="csrf" value="{{ csrf_token }}"><button class="btn ghost sm">이 설문 복사 (다음 학기용)</button></form>
-    <details style="margin-top:12px"><summary class="small">설문 삭제</summary>
-      <form method="post" action="{{ url_for('admin.survey_delete', sid=s.id) }}">
-        <input type="hidden" name="csrf" value="{{ csrf_token }}">
-        <p class="small muted">응답·명단까지 모두 지워지며 되돌릴 수 없습니다. 확인란에 '삭제'를 입력하세요.</p>
-        <input type="text" name="confirm" placeholder="삭제"><p><button class="btn red sm">영구 삭제</button></p>
-      </form></details>
-  </div>
+  <details class="card">
+    <summary>복사·삭제</summary>
+    <form method="post" action="{{ url_for('admin.survey_duplicate', sid=s.id) }}" style="margin-top:8px"><input type="hidden" name="csrf" value="{{ csrf_token }}"><button class="btn ghost sm">이 설문 복사 (다음 학기용)</button></form>
+    <p class="hint">문항·언어·설정만 복사하고 명단·응답은 비웁니다.</p>
+    <form method="post" action="{{ url_for('admin.survey_delete', sid=s.id) }}" style="margin-top:14px;border-top:1px solid var(--line2);padding-top:10px">
+      <input type="hidden" name="csrf" value="{{ csrf_token }}">
+      <p class="small muted" style="margin-top:0">설문 삭제: 응답·명단까지 모두 지워지며 되돌릴 수 없습니다. 확인란에 '삭제'를 입력하세요.</p>
+      <div class="row" style="flex-wrap:nowrap"><input type="text" name="confirm" placeholder="삭제"><button class="btn red sm">영구 삭제</button></div>
+    </form>
+  </details>
 </div>
 </div>
+{% include "admin/_qform_js.html" %}
+<script>
+// 주소 끝이 #q문항번호이면 그 문항을 펼친다
+if(location.hash.match(/^#q\d+$/)){var d=document.querySelector(location.hash+' details'); if(d) d.open=true;}
+</script>
 {% endblock %}
