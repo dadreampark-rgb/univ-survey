@@ -61,7 +61,7 @@ def main():
     shutil.copy2(ROOT / "launcher.py", stage)
     shutil.copy2(ROOT / "install" / "postinstall.py", stage)
     shutil.copy2(ROOT / "install" / "service.ps1", stage)
-    shutil.copytree(ROOT / "docs", stage / "docs", ignore=ign)
+    shutil.copytree(ROOT / "docs", stage / "docs", ignore=shutil.ignore_patterns("manual", "screenshots"))  # 매뉴얼 원본·화면 예시는 저장소에만
 
     out = ROOT / "dist"
     out.mkdir(exist_ok=True)

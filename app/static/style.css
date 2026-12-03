@@ -211,3 +211,15 @@ details summary{cursor:pointer;font-weight:600;color:var(--ink)}
   .bar,.bar i,.statrow.lead .bar i{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+
+/* 제품 키 */
+.badge.ok{color:var(--ok)}.badge.ok::before{background:currentColor}
+.badge.warn{color:#9A6A12}
+.badge.red{color:var(--omr)}.badge.red::before{background:currentColor}
+.licstate{display:flex;align-items:center;gap:14px;margin:6px 0 10px;font-size:22px}
+.licstate b{font-weight:800}
+.licbar{display:flex;justify-content:center;gap:18px;align-items:center;padding:8px 20px;background:var(--canvas);border-bottom:1px solid var(--line);font-size:13.5px;color:var(--sub)}
+.licbar b{color:var(--ink)}
+.licbar a{font-weight:600;color:var(--ink);text-decoration:underline;text-decoration-color:var(--line)}
+.licbar.end{background:var(--omr);border-color:var(--omr);color:#F7E3E6}
+.licbar.end b,.licbar.end a{color:#fff}

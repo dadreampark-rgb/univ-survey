@@ -22,7 +22,7 @@ def main():
     out = ROOT / "dist" / f"univ-survey-setup-{ver}.zip"
     out.parent.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
-        for f in ["launcher.py", "requirements.txt", "install/install.ps1", "install/install.sh", "docs/설치_운영_안내서.md"]:
+        for f in ["launcher.py", "requirements.txt", "install/install.ps1", "install/install.sh", "docs/설치_운영_안내서.md", "docs/사용_매뉴얼.pdf"]:
             p = ROOT / f
             if p.exists():
                 z.write(p, Path(f).name)

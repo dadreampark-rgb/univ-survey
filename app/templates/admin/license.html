@@ -1,0 +1,45 @@
+{% extends "admin/base.html" %}
+{% block title %}제품 키{% endblock %}
+{% block body %}
+<h1>제품 키</h1>
+
+<div class="grid g2" style="align-items:start">
+<div>
+  <div class="card">
+    <div class="muted small">지금 상태</div>
+    {% if st.mode == 'licensed' %}
+      <div class="licstate"><span class="badge ok">정품</span><b>{{ st.school }}</b></div>
+      <p class="muted">{% if st.expires %}{{ st.expires }}까지 쓸 수 있습니다 ({{ st.days_left }}일 남음).{% else %}기한 없이 쓸 수 있습니다.{% endif %}</p>
+    {% elif st.mode == 'trial' %}
+      <div class="licstate"><span class="badge warn">체험판</span><b>{{ st.days_left }}일 남음</b></div>
+      <p class="muted">{{ st.trial_end }}까지 모든 기능을 쓸 수 있습니다. 그 뒤에도 계속 쓰려면 협의회에서 받은 제품 키를 넣으세요.</p>
+    {% else %}
+      <div class="licstate"><span class="badge red">{{ '키 기한 지남' if st.reason == 'key' else '체험 끝' }}</span><b>읽기 전용</b></div>
+      <p class="muted">{% if st.reason == 'key' %}제품 키의 사용 기한({{ st.expires }})이 지났습니다. 새 키를 넣어 주세요.{% else %}{{ TRIAL_DAYS }}일 체험 기간이 끝났습니다.{% endif %}
+      지금은 결과 보기와 내려받기, 설정, 업데이트만 됩니다. 학생 응답과 메일 발송도 멈춰 있습니다. 데이터는 그대로 남아 있습니다.</p>
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <h2>{{ '제품 키 바꾸기' if st.mode == 'licensed' else '제품 키 넣기' }}</h2>
+    <form method="post">
+      <input type="hidden" name="csrf" value="{{ csrf_token }}">
+      <label for="key">제품 키</label>
+      <textarea id="key" name="key" rows="4" spellcheck="false" autocomplete="off" placeholder="US1-XXXXX-XXXXX-..." style="font-family:Consolas,monospace;font-size:13px"></textarea>
+      <p class="muted small">메일로 받은 키를 통째로 복사해 붙여 넣으세요. 띄어쓰기와 줄바꿈은 상관없습니다.</p>
+      <button class="btn">등록</button>
+    </form>
+  </div>
+</div>
+
+<div class="card">
+  <h2>제품 키 안내</h2>
+  <ul>
+    <li>제품 키는 <b>한국대학유학생실무자협의회</b>가 학교마다 무료로 발급합니다. 학교 이름과 담당 부서를 적어 협의회에 신청하세요.</li>
+    <li>키가 없으면 처음 설치한 날부터 {{ TRIAL_DAYS }}일 동안 모든 기능을 써 볼 수 있습니다.</li>
+    <li>체험이 끝나도 데이터는 지워지지 않습니다. 키를 넣으면 바로 이어서 쓸 수 있습니다.</li>
+    <li>키는 인터넷 연결 없이 프로그램이 스스로 확인합니다. 키를 넣을 때 어떤 정보도 밖으로 나가지 않습니다.</li>
+  </ul>
+</div>
+</div>
+{% endblock %}

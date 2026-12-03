@@ -5,7 +5,7 @@ import time
 from collections import defaultdict
 
 import qrcode
-from flask import (Blueprint, Response, flash, redirect, render_template, request, send_file, session, url_for)
+from flask import (Blueprint, Response, current_app, flash, redirect, render_template, request, send_file, session, url_for)
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from . import excel_io, surveys as S
@@ -431,6 +431,25 @@ def settings():
     admins = get_db().execute("SELECT username, name, created_at FROM admins ORDER BY id").fetchall()
     logs = get_db().execute("SELECT * FROM audit_log ORDER BY id DESC LIMIT 30").fetchall()
     return render_template("admin/settings.html", v=vals, admins=admins, logs=logs)
+
+
+@bp.route("/license", methods=["GET", "POST"])
+@login_required
+def license():
+    from . import licensing as L
+    data_dir = current_app.config["DATA_DIR"]
+    if request.method == "POST":
+        try:
+            info = L.install_key(data_dir, request.form.get("key", ""))
+        except L.KeyError_ as e:
+            flash(str(e), "error")
+        else:
+            audit(_user(), "제품 키 등록", info["school"])
+            flash(f"제품 키를 등록했습니다: {info['school']}"
+                  + (f" ({info['expires']}까지)" if info["expires"] else " (기한 없음)"), "ok")
+            return redirect(url_for("admin.license"))
+    return render_template("admin/license.html", st=L.status(data_dir), lic=L.status(data_dir),
+                           TRIAL_DAYS=L.TRIAL_DAYS)
 
 
 @bp.post("/settings/test-mail")

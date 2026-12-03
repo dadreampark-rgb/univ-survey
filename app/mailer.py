@@ -147,7 +147,9 @@ def start_worker(app):
     def loop():
         while True:
             try:
-                process_queue(data_dir)
+                from .licensing import status
+                if status(data_dir)["mode"] != "expired":  # 체험이 끝나면 메일도 멈춘다(대기열은 남김)
+                    process_queue(data_dir)
             except Exception:
                 (data_dir / "logs" / "mailer.log").open("a", encoding="utf-8").write(traceback.format_exc())
             time.sleep(15)

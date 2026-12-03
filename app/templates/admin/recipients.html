@@ -2,7 +2,7 @@
 {% block title %}대상·발송{% endblock %}
 {% block body %}
 {% set step = 2 %}{% include "admin/_steps.html" %}
-{% if s.status != 'open' %}<div class="notice warn">설문이 '{{ {'draft':'준비 중','closed':'마감'}[s.status] }}' 상태입니다. 학생이 응답하려면 위의 [▶ 설문 시작]을 눌러 주세요.</div>{% endif %}
+{% if s.status != 'open' %}<div class="notice warn">설문이 '{{ {'draft':'준비 중','closed':'마감'}[s.status] }}' 상태입니다. 학생이 응답하려면 위의 [설문 시작]을 눌러 주세요.</div>{% endif %}
 
 {% if s.mode == 'public' %}
 <div class="grid g2">

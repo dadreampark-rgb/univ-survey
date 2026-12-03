@@ -1,7 +1,7 @@
 """학생 응답 화면."""
 from datetime import datetime
 
-from flask import Blueprint, redirect, render_template, request, session, url_for
+from flask import Blueprint, current_app, redirect, render_template, request, session, url_for
 
 from . import surveys as S
 from .db import get_db
@@ -51,7 +51,8 @@ def _render(s, recipient, action, lang, errors=None, values=None):
 
 def _handle(s, recipient, action):
     lang = _lang(s)
-    if not _is_open(s):
+    from .licensing import status
+    if not _is_open(s) or status(current_app.config["DATA_DIR"])["mode"] == "expired":
         return _message(lang, "closed")
     if recipient is not None and recipient["responded_at"]:
         return _message(lang, "already")

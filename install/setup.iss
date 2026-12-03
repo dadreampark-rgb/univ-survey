@@ -48,6 +48,9 @@ ar.AppTitle=أتمتة استبيانات الجامعة
 ko.OpenAdmin=관리자 화면 열기
 en.OpenAdmin=Open the admin page
 ar.OpenAdmin=فتح صفحة الإدارة
+ko.UserManual=사용 매뉴얼 (PDF)
+en.UserManual=User manual (PDF, Korean)
+ar.UserManual=دليل الاستخدام (PDF، بالكورية)
 ko.Manual=설치·운영 안내서
 en.Manual=Installation and operation guide (Korean)
 ar.Manual=دليل التثبيت والتشغيل (بالكورية)
@@ -66,6 +69,30 @@ ar.PortLabel=المنفذ (الافتراضي 8080):
 ko.PortBad=포트는 1~65535 사이의 숫자여야 합니다.
 en.PortBad=The port must be a number between 1 and 65535.
 ar.PortBad=يجب أن يكون المنفذ رقمًا بين 1 و65535.
+ko.KeyTitle=제품 키
+en.KeyTitle=Product key
+ar.KeyTitle=مفتاح المنتج
+ko.KeyDesc=협의회에서 받은 제품 키를 넣으세요.
+en.KeyDesc=Enter the product key issued by the association.
+ar.KeyDesc=أدخل مفتاح المنتج الصادر عن الجمعية.
+ko.KeySub=제품 키가 없으면 비워 두고 [다음]을 누르세요. 7일 동안 모든 기능을 무료로 써 볼 수 있고, 나중에 관리자 화면 [제품 키]에서 넣을 수 있습니다. 이미 등록한 학교는 비워 두면 기존 키가 그대로 유지됩니다.
+en.KeySub=If you do not have a key, leave this empty and click Next. You can try every feature free for 7 days and enter a key later on the admin page (Product key). If a key is already registered, leaving this empty keeps it.
+ar.KeySub=إذا لم يكن لديك مفتاح فاترك الحقل فارغًا واضغط التالي. يمكنك تجربة جميع الميزات مجانًا لمدة 7 أيام وإدخال المفتاح لاحقًا من صفحة الإدارة. إذا كان هناك مفتاح مسجل مسبقًا فسيبقى كما هو.
+ko.KeyLabel=제품 키 (US1-로 시작):
+en.KeyLabel=Product key (starts with US1-):
+ar.KeyLabel=مفتاح المنتج (يبدأ بـ US1-):
+ko.KeyBadFormat=제품 키는 US1- 로 시작합니다. 메일로 받은 키를 통째로 붙여 넣었는지 확인하세요. 키가 없으면 칸을 비우세요.
+en.KeyBadFormat=Product keys start with US1-. Paste the whole key from the email, or leave the field empty.
+ar.KeyBadFormat=تبدأ مفاتيح المنتج بـ US1-. الصق المفتاح كاملًا من البريد، أو اترك الحقل فارغًا.
+ko.KeyTrial=체험판 (7일)
+en.KeyTrial=Trial (7 days)
+ar.KeyTrial=نسخة تجريبية (7 أيام)
+ko.KeyEntered=입력함
+en.KeyEntered=Entered
+ar.KeyEntered=تم الإدخال
+ko.KeyInvalid=제품 키를 확인하지 못해 7일 체험판으로 설치했습니다. 관리자 화면 [제품 키]에서 다시 넣어 주세요.
+en.KeyInvalid=The product key could not be verified, so the program was installed as a 7-day trial. Enter the key again on the admin page (Product key).
+ar.KeyInvalid=تعذّر التحقق من مفتاح المنتج، لذلك ثُبّت البرنامج كنسخة تجريبية لمدة 7 أيام. أدخل المفتاح مرة أخرى من صفحة الإدارة.
 ko.StSetup=설정 파일 만드는 중...
 en.StSetup=Writing settings...
 ar.StSetup=جارٍ كتابة الإعدادات...
@@ -107,6 +134,7 @@ Filename: "{app}\admin.url"; Section: "InternetShortcut"; Key: "IconIndex"; Stri
 
 [Icons]
 Name: "{group}\{cm:OpenAdmin}"; Filename: "{app}\admin.url"; IconFilename: "{app}\univsurvey.ico"
+Name: "{group}\{cm:UserManual}"; Filename: "{app}\docs\사용_매뉴얼.pdf"
 Name: "{group}\{cm:Manual}"; Filename: "{app}\docs\설치_운영_안내서.md"
 Name: "{group}\{cm:UninstallProgram,{cm:AppTitle}}"; Filename: "{uninstallexe}"
 #ifndef TestBuild
@@ -134,12 +162,37 @@ Type: files; Name: "{app}\admin.url"
 [Code]
 var
   PortPage: TInputQueryWizardPage;
+  KeyPage: TInputQueryWizardPage;
+
+{ 제품 키에서 글자·숫자·하이픈만 남긴다 (붙여 넣을 때 섞인 공백·줄바꿈 제거) }
+function CleanKey(S: String): String;
+var
+  I: Integer;
+  C: Char;
+begin
+  Result := '';
+  S := Uppercase(S);
+  for I := 1 to Length(S) do
+  begin
+    C := S[I];
+    if ((C >= 'A') and (C <= 'Z')) or ((C >= '0') and (C <= '9')) or (C = '-') then
+      Result := Result + C;
+  end;
+end;
+
+function GetKey(Param: String): String;
+begin
+  Result := CleanKey(KeyPage.Values[0]);
+end;
 
 procedure InitializeWizard;
 begin
   PortPage := CreateInputQueryPage(wpSelectDir, CustomMessage('PortTitle'), CustomMessage('PortDesc'), CustomMessage('PortSub'));
   PortPage.Add(CustomMessage('PortLabel'), False);
   PortPage.Values[0] := GetPreviousData('Port', '8080');
+  KeyPage := CreateInputQueryPage(PortPage.ID, CustomMessage('KeyTitle'), CustomMessage('KeyDesc'), CustomMessage('KeySub'));
+  KeyPage.Add(CustomMessage('KeyLabel'), False);
+  KeyPage.Values[0] := ExpandConstant('{param:KEY|}');  { 조용한 설치: /KEY=US1-... }
 end;
 
 procedure RegisterPreviousData(PreviousDataKey: Integer);
@@ -161,6 +214,14 @@ begin
       Result := False;
     end;
   end;
+  if CurPageID = KeyPage.ID then
+  begin
+    if (GetKey('') <> '') and (Copy(GetKey(''), 1, 3) <> 'US1') then
+    begin
+      MsgBox(CustomMessage('KeyBadFormat'), mbError, MB_OK);
+      Result := False;
+    end;
+  end;
 end;
 
 function GetPort(Param: String): String;
@@ -169,8 +230,11 @@ begin
 end;
 
 function UpdateReadyMemo(Space, NewLine, MemoUserInfoInfo, MemoDirInfo, MemoTypeInfo, MemoComponentsInfo, MemoGroupInfo, MemoTasksInfo: String): String;
+var
+  KeyState: String;
 begin
-  Result := MemoDirInfo + NewLine + NewLine + CustomMessage('PortTitle') + ': ' + GetPort('') + NewLine + NewLine + CustomMessage('FinishInfo');
+  if GetKey('') = '' then KeyState := CustomMessage('KeyTrial') else KeyState := CustomMessage('KeyEntered');
+  Result := MemoDirInfo + NewLine + NewLine + CustomMessage('PortTitle') + ': ' + GetPort('') + NewLine + CustomMessage('KeyTitle') + ': ' + KeyState + NewLine + NewLine + CustomMessage('FinishInfo');
 end;
 
 { 덮어 설치 전에 실행 중인 프로그램을 멈춘다 }
@@ -190,7 +254,7 @@ end;
 { 파일 복사 뒤: 설정 파일 만들기 → 자동 실행 등록·시작. 실패하면 알린다 }
 procedure CurStepChanged(CurStep: TSetupStep);
 var
-  App, LogPath: String;
+  App, LogPath, KeyArg: String;
   Code: Integer;
 begin
   if CurStep <> ssPostInstall then Exit;
@@ -198,8 +262,14 @@ begin
   LogPath := App + '\data\logs\service.log';
 
   WizardForm.StatusLabel.Caption := CustomMessage('StSetup');
-  if not Exec(App + '\runtime\python.exe', '"' + App + '\postinstall.py" --version {#AppVersion} --port ' + GetPort(''),
-              App, SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
+  KeyArg := '';
+  if GetKey('') <> '' then KeyArg := ' --key ' + GetKey('');
+  if not Exec(App + '\runtime\python.exe', '"' + App + '\postinstall.py" --version {#AppVersion} --port ' + GetPort('') + KeyArg,
+              App, SW_HIDE, ewWaitUntilTerminated, Code) then
+    Code := 1;
+  if Code = 4 then
+    SuppressibleMsgBox(CustomMessage('KeyInvalid'), mbInformation, MB_OK, IDOK)
+  else if Code <> 0 then
     SuppressibleMsgBox(CustomMessage('SetupFail') + #13#10 + App, mbError, MB_OK, IDOK);
 
 #ifndef TestBuild

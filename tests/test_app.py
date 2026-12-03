@@ -216,12 +216,12 @@ def test_update_verify_and_stage(app, client, tmp_path):
     shutil.copytree(ROOT / "app", work / "app", ignore=shutil.ignore_patterns("__pycache__"))
     shutil.copytree(ROOT / "tools", work / "tools")
     vfile = work / "app" / "version.py"
-    vfile.write_text('VERSION = "1.0.1"\n', encoding="utf-8")
+    vfile.write_text('VERSION = "9.9.9"\n', encoding="utf-8")
     subprocess.run([sys.executable, str(work / "tools" / "build_release.py"), "--key", str(key), "--notes", "시험",
                     "--out", str(tmp_path / "dist")], check=True, capture_output=True)
-    d = tmp_path / "dist" / "1.0.1"
+    d = tmp_path / "dist" / "9.9.9"
     manifest = json.loads((d / "manifest.json").read_text(encoding="utf-8"))
-    payload = (d / "update-1.0.1.zip").read_bytes()
+    payload = (d / "update-9.9.9.zip").read_bytes()
     updater.verify_manifest(manifest, payload)  # 통과
     with pytest.raises(ValueError, match="SHA-256"):
         updater.verify_manifest(manifest, payload + b"x")
@@ -232,20 +232,20 @@ def test_update_verify_and_stage(app, client, tmp_path):
     # 설치 폴더 흉내
     inst = tmp_path / "install"
     (inst / "versions").mkdir(parents=True)
-    (inst / "state.json").write_text(json.dumps({"current": "1.0.0", "previous": None, "pending": None}))
+    (inst / "state.json").write_text(json.dumps({"current": "1.1.0", "previous": None, "pending": None}))
     app.config["INSTALL_DIR"] = str(inst)
     setup_admin(client)
     with app.test_request_context():
         new_v = updater.stage_update(manifest, payload)
-    assert new_v == "1.0.1"
+    assert new_v == "9.9.9"
     st = json.loads((inst / "state.json").read_text())
-    assert st["pending"]["version"] == "1.0.1" and Path(st["pending"]["backup"]).exists()
-    assert (inst / "versions" / "1.0.1" / "app" / "__init__.py").exists()
+    assert st["pending"]["version"] == "9.9.9" and Path(st["pending"]["backup"]).exists()
+    assert (inst / "versions" / "9.9.9" / "app" / "__init__.py").exists()
 
     # 오프라인 묶음 업로드 경로 (같은 버전 재설치는 거부되지 않도록 pending 초기화 후 시험)
-    r = client.post("/admin/update/upload", data={"file": (io.BytesIO((d / "offline-1.0.1.zip").read_bytes()), "o.zip"),
+    r = client.post("/admin/update/upload", data={"file": (io.BytesIO((d / "offline-9.9.9.zip").read_bytes()), "o.zip"),
                                                   "csrf": csrf(client)}, content_type="multipart/form-data")
-    assert r.status_code == 200 and "1.0.1" in r.get_data(as_text=True)
+    assert r.status_code == 200 and "9.9.9" in r.get_data(as_text=True)
 
 
 def test_retention_purge(app, client):
@@ -317,3 +317,86 @@ def test_remember_login(client):
     assert "Expires=" in r.headers.get("Set-Cookie", "")
     client.post("/admin/logout", data={"csrf": csrf(client)})
     assert 'name="remember"' in client.get("/admin/login").get_data(as_text=True)
+
+
+# ── 제품 키와 7일 체험 ──
+@pytest.fixture()
+def test_signer(monkeypatch):
+    """시험용 서명 키를 만들어 프로그램 공개키 자리에 끼운다."""
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from app import licensing
+    k = Ed25519PrivateKey.generate()
+    pub = k.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw).hex()
+    monkeypatch.setattr(licensing, "PUBLIC_KEY_HEX", pub)
+    return k
+
+
+def test_key_roundtrip_and_tamper(test_signer):
+    from datetime import date
+    from app import licensing as L
+    key = L.make_key(test_signer, "한국대학교", expires=date(2027, 12, 31))
+    assert key.startswith("US1-")
+    info = L.parse_key(key.lower().replace("-", " "))  # 대소문자·띄어쓰기 상관없음
+    assert info == {"school": "한국대학교", "issued": date.today().isoformat(), "expires": "2027-12-31"}
+    body = L.normalize(key)
+    bad = body[:20] + ("A" if body[20] != "A" else "B") + body[21:]
+    with pytest.raises(L.KeyError_):
+        L.parse_key(bad)
+    with pytest.raises(L.KeyError_):
+        L.parse_key("ABCDE-12345")
+
+
+def test_trial_expires_to_read_only(app, client, test_signer, monkeypatch):
+    from datetime import date, timedelta
+    from app import licensing as L
+    data_dir = app.config["DATA_DIR"]
+    setup_admin(client)
+    sid = make_survey(client, mode="public", langs=())
+    post(client, f"/admin/surveys/{sid}/status", {"status": "open"})
+    code = re.search(r"/s/([\w-]+)", client.get(f"/admin/surveys/{sid}/recipients").get_data(as_text=True)).group(1)
+
+    st = L.status(data_dir)
+    assert st["mode"] == "trial" and st["days_left"] == 7
+    assert "체험판" in client.get("/admin/").get_data(as_text=True)
+
+    # 8일 뒤: 읽기 전용
+    real = L.status
+    monkeypatch.setattr(L, "status", lambda d, today=None: real(d, date.today() + timedelta(days=8)))
+    assert L.status(data_dir)["mode"] == "expired"
+    r = post(client, "/admin/surveys/new", {"title": "x", "mode": "public"})
+    assert r.status_code == 302 and r.headers["Location"].endswith("/admin/license")
+    assert client.get(f"/admin/surveys/{sid}/results").status_code == 200       # 결과 보기는 됨
+    assert client.get(f"/admin/surveys/{sid}/results.xlsx").status_code == 200  # 내려받기도 됨
+    page = client.get(f"/s/{code}").get_data(as_text=True)
+    assert 'name="consent"' not in page and "<form" not in page                 # 학생 응답 멈춤
+
+    # 잘못된 키 → 그대로, 올바른 키 → 모든 기능 다시 열림
+    r = post(client, "/admin/license", {"key": "US1-AAAAA-BBBBB"}, follow_redirects=True)
+    assert L.status(data_dir)["mode"] == "expired"
+    r = post(client, "/admin/license", {"key": L.make_key(test_signer, "한국대학교")}, follow_redirects=True)
+    assert "제품 키를 등록했습니다" in r.get_data(as_text=True)
+    assert L.status(data_dir)["mode"] == "licensed"
+    r = post(client, "/admin/surveys/new", {"title": "새 설문", "mode": "public"})
+    assert "/admin/surveys/" in r.headers["Location"] and not r.headers["Location"].endswith("/license")
+
+
+def test_key_with_deadline_expires(app, test_signer):
+    from datetime import date, timedelta
+    from app import licensing as L
+    data_dir = app.config["DATA_DIR"]
+    L.install_key(data_dir, L.make_key(test_signer, "한국대학교", expires=date.today() + timedelta(days=30)))
+    assert L.status(data_dir)["mode"] == "licensed"
+    later = L.status(data_dir, date.today() + timedelta(days=31))
+    assert later["mode"] == "expired" and later["reason"] == "key"
+
+
+def test_trial_start_survives_file_delete(tmp_path):
+    from app import licensing as L
+    d = tmp_path / "data"
+    create_app(d, testing=True)
+    (d / "license.json").write_text('{"trial_started": "2026-01-01"}', encoding="utf-8")
+    create_app(d, testing=True)              # DB에도 2026-01-01 이 기록됨
+    (d / "license.json").unlink()            # 파일만 지워도
+    create_app(d, testing=True)
+    assert L.load(d)["trial_started"] == "2026-01-01"  # DB 기록으로 되살아남
