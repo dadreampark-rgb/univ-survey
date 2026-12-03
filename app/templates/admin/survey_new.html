@@ -48,7 +48,7 @@
   <div class="card">
     <div class="langs">
       {% for code, name in LANGUAGES.items() if code != 'ko' %}
-        <label><input type="checkbox" name="languages" value="{{ code }}"> {{ name }}</label>
+        <label><input type="checkbox" name="languages" value="{{ code }}"> {{ flag(code, 13) }}{{ name }} <span class="lk">{{ LANG_KO[code] }}</span></label>
       {% endfor %}
     </div>
     <div class="hint">서식 문항은 한국어·영어가 들어 있습니다. 다른 언어 번역은 문항 화면에서 넣으며, 비워 두면 영어(또는 한국어)가 대신 보입니다.</div>

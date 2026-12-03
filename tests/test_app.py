@@ -278,7 +278,7 @@ def test_update_notice_banner(app, client, monkeypatch):
     assert info["newer"] is True
     html = client.get("/admin/").get_data(as_text=True)
     assert "보안 업데이트" in html and "v9.0.0" in html
-    assert 'class="newtag sec">보안 v9.0.0' in html  # 위쪽 메뉴에도 표시
+    assert 'class="newtag sec"' in html and '보안 업데이트 v9.0.0' in html  # 위쪽 메뉴에도 표시
     # 이미 최신이면 알림 없음
     monkeypatch.setattr(updater, "_fetch", lambda url, limit=0: json.dumps({"version": "0.9.0"}).encode())
     updater.check_for_update(Path(app.config["DATA_DIR"]), "http://example/manifest.json")

@@ -96,7 +96,8 @@ def create_app(data_dir=None, testing=False, start_workers=True) -> Flask:
     def inject():
         if "csrf" not in session:
             session["csrf"] = secrets.token_hex(16)
-        from .i18n import LANGUAGES, RTL
+        from .flags import flag
+        from .i18n import LANG_EN, LANG_KO, LANGUAGES, RTL
         notice = lic = None
         if request.path.startswith("/admin") and session.get("admin"):
             from .licensing import status
@@ -104,7 +105,8 @@ def create_app(data_dir=None, testing=False, start_workers=True) -> Flask:
             notice = update_notice(data_dir)
             lic = status(data_dir)
         return {"csrf_token": session["csrf"], "VERSION": VERSION, "LANGUAGES": LANGUAGES, "RTL": RTL,
-                "update_notice": notice, "lic": lic}
+                "update_notice": notice, "lic": lic,
+                "flag": flag, "LANG_KO": LANG_KO, "LANG_EN": LANG_EN}
 
     @app.template_filter("pick")
     def _pick(value, lang="ko"):

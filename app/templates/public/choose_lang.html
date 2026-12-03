@@ -5,7 +5,7 @@
   <p>{% for l in s.languages %}{{ t(l, 'choose_lang') }}{{ ' · ' if not loop.last }}{% endfor %}</p></div>
 <div class="body">
   {% for l in s.languages %}
-    <a class="langbtn" href="{{ action }}?lang={{ l }}">{{ LANGUAGES[l] }}</a>
+    <a class="langbtn" href="{{ action }}?lang={{ l }}" lang="{{ l }}">{{ flag(l, 24) }}<span class="ln">{{ LANGUAGES[l] }}{% if l != 'en' %}<small>{{ LANG_EN[l] }}</small>{% endif %}</span></a>
   {% endfor %}
 </div>
 {% endblock %}

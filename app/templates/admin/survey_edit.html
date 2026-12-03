@@ -110,7 +110,7 @@
       <label>설문 언어 <span class="muted small">(한국어는 기본)</span></label>
       <div class="langs">
         {% for code, name in LANGUAGES.items() if code != 'ko' %}
-          <label><input type="checkbox" name="languages" value="{{ code }}" {{ 'checked' if code in s.languages }}> {{ name }}</label>
+          <label><input type="checkbox" name="languages" value="{{ code }}" {{ 'checked' if code in s.languages }}> {{ flag(code, 13) }}{{ name }} <span class="lk">{{ LANG_KO[code] }}</span></label>
         {% endfor %}
       </div>
       <label>명단 보관 기간 (마감 후, 일)</label><input type="number" name="retention_days" min="1" value="{{ s.retention_days }}">

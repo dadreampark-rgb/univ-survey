@@ -4,7 +4,7 @@
 <div class="hero">
   <h1>{{ s.title|pick(lang) }}</h1>
   {% if s.languages|length > 1 %}
-  <div class="langsw">{% for l in s.languages %}<a href="{{ action }}?lang={{ l }}" class="{{ 'on' if l == lang }}">{{ LANGUAGES[l] }}</a>{% endfor %}</div>
+  <div class="langsw">{% for l in s.languages %}<a href="{{ action }}?lang={{ l }}" class="{{ 'on' if l == lang }}" lang="{{ l }}">{{ flag(l, 12) }}{{ LANGUAGES[l] }}</a>{% endfor %}</div>
   {% endif %}
 </div>
 <form method="post" action="{{ action }}" class="body">
