@@ -3,7 +3,7 @@
 한국대학유학생실무자협의회가 회원 대학에 무료로 보급하는 설치형 학생 설문 프로그램입니다.
 
 - 제작: 한국대학유학생실무자협의회
-- 문의·제품 키 신청: dareampark@gmail.com
+- 문의·제품 키 신청: dadreampark@gmail.com
 설치와 운영 방법은 [docs/설치_운영_안내서.md](docs/설치_운영_안내서.md)를, 화면 예시는 [docs/screenshots](docs/screenshots)를 보세요.
 
 ## 기능

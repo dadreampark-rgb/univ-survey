@@ -2,4 +2,4 @@
 VERSION = "1.2.0"
 
 MAKER = "한국대학유학생실무자협의회"
-CONTACT = "dareampark@gmail.com"
+CONTACT = "dadreampark@gmail.com"
